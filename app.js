@@ -953,7 +953,7 @@ function exportRoster() {
 // A unit with ANY expired date — or a date that was never entered — is
 // OUT OF SERVICE: flagged red here and in Needs Attention until it's fixed.
 // Fields: { id, unit, plate, vin, year, make, warehouse, notes,
-//           lastInspection, regExp, insExp, serviceDue, serviceMiles }.
+//           lastInspection, regExp, insExp, ucrExp, hazmatExp, serviceDue, serviceMiles }.
 const FLEET_ITEMS = [
   { prop: 'lastInspection', label: 'Annual Federal (DOT) Inspection', input: 'Last Annual Federal Inspection', short: 'Annual inspection', annual: true },
   { prop: 'regExp', label: 'Registration', input: 'Registration Expires', short: 'Registration' },
@@ -962,6 +962,10 @@ const FLEET_ITEMS = [
   // the truck like an expired legal date. A blank service date does not (optional) —
   // the lease / shop may not have given one yet — it just shows NOT SET.
   { prop: 'serviceDue', label: 'Next Service (PM)', input: 'Next Service Due', short: 'Service', due: true, optional: true },
+  // UCR + Hazmat Certificate of Registration: optional (not every carrier/unit needs them),
+  // so a blank date shows NOT SET — but once a date is entered, letting it EXPIRE grounds the truck.
+  { prop: 'ucrExp', label: 'UCR Registration', input: 'UCR Registration Expires', short: 'UCR registration', optional: true },
+  { prop: 'hazmatExp', label: 'Hazmat Certificate of Registration', input: 'Hazmat Certificate of Registration Expires', short: 'Hazmat registration', optional: true },
 ];
 
 function fleetKey(unit) { return String(unit || '').trim().toLowerCase(); }
@@ -1466,7 +1470,7 @@ function fleetBanner(u) {
       el('span', {}, [soon.map((c) => c.item.short + ' ' + c.text).join(' · ')]),
     ]);
   }
-  return el('div', { class: 'fl-banner ok' }, [el('b', {}, ['✅ Cleared to drive — inspection, registration, insurance and service all current.'])]);
+  return el('div', { class: 'fl-banner ok' }, [el('b', {}, ['✅ Cleared to drive — inspection, registrations, insurance and service all current.'])]);
 }
 
 function fleetStatusRow(c) {
@@ -1495,7 +1499,7 @@ function renderFleetView(focusUnit) {
   const soon = fleet.filter((u) => !fleetOutOfService(u) && fleetDueSoon(u).length).length;
   view.appendChild(el('div', { class: 'card' }, [
     el('h2', { class: 'card-title' }, ['🚛 Fleet Roster']),
-    el('p', { class: 'sub', style: 'margin:0 0 8px' }, ['Type a unit number to pull it up. Each unit tracks its last annual federal inspection (due one year later), registration, insurance and next service. An expired or missing inspection, registration or insurance — or an OVERDUE service — puts the unit OUT OF SERVICE until it is fixed.']),
+    el('p', { class: 'sub', style: 'margin:0 0 8px' }, ['Type a unit number to pull it up. Each unit tracks its last annual federal inspection (due one year later), registration, insurance, UCR registration, Hazmat Certificate of Registration and next service. An expired or missing inspection, registration or insurance — an expired UCR or Hazmat registration — or an OVERDUE service — puts the unit OUT OF SERVICE until it is fixed.']),
     el('div', { class: 'fl-stats' }, [
       el('div', { class: 'fl-stat' }, [el('strong', {}, [String(fleet.length)]), 'units']),
       el('div', { class: 'fl-stat bad' }, [el('strong', {}, [String(oos)]), 'out of service']),
@@ -1641,10 +1645,10 @@ function exportFleet() {
 
 function exportFleetCsv() {
   if (!fleet.length) { toast('Fleet roster is empty.'); return; }
-  const rows = [['Unit', 'Plate', 'Year/Make/Model', 'VIN', 'Warehouse', 'Last Annual Inspection', 'Inspection Due', 'Registration Expires', 'Insurance Expires', 'Next Service Due', 'Service Due Miles', 'Status', 'Problems', 'Last Walk-Through', 'Winter Kit', 'Assigned Driver', 'Last Inspection (PACE scale)', 'Notes']];
+  const rows = [['Unit', 'Plate', 'Year/Make/Model', 'VIN', 'Warehouse', 'Last Annual Inspection', 'Inspection Due', 'Registration Expires', 'Insurance Expires', 'UCR Registration Expires', 'Hazmat Certificate of Registration Expires', 'Next Service Due', 'Service Due Miles', 'Status', 'Problems', 'Last Walk-Through', 'Winter Kit', 'Assigned Driver', 'Last Inspection (PACE scale)', 'Notes']];
   for (const u of fleetSorted()) {
     const ch = fleetChecks(u);
-    rows.push([u.unit, u.plate, u.make, u.vin, u.warehouse, u.lastInspection, ch[0].due, u.regExp, u.insExp, u.serviceDue, u.serviceMiles,
+    rows.push([u.unit, u.plate, u.make, u.vin, u.warehouse, u.lastInspection, ch[0].due, u.regExp, u.insExp, u.ucrExp, u.hazmatExp, u.serviceDue, u.serviceMiles,
       fleetOutOfService(u) ? 'OUT OF SERVICE' : fleetDueSoon(u).length ? 'DUE SOON' : 'OK',
       fleetProblems(u).map((c) => c.item.short + ': ' + c.text).join('; '), localDateOf(u.walkedAt), winterRec(u, false) ? winterSummary(u) : '', u.driver || '', inspScore(inspLatest(u)) ? inspScore(inspLatest(u)).label : '', u.notes]);
   }
@@ -1661,6 +1665,8 @@ const FLEET_SAY = [
   { prop: 'lastInspection', re: /\b(annual|inspection|inspected|federal|d\.?o\.?t\.?)\b/g },
   { prop: 'regExp', re: /\b(registration|registered|tags?)\b/g },
   { prop: 'insExp', re: /\b(insurance|insured)\b/g },
+  { prop: 'ucrExp', re: /\b(?:u\.? ?c\.? ?r\.?(?: registration)?|unified carrier registration)(?=\W|$)/g },
+  { prop: 'hazmatExp', re: /\b(?:haz ?mat|hazardous materials?)(?: certificate(?: of registration)?| registration| c\.?o\.?r\.?)?(?=\W|$)/g },
   { prop: 'serviceDue', re: /\b(service|oil change|p\.?m\.?|maintenance)\b/g },
 ];
 const MONTHS_SAY = { jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 };
@@ -1746,6 +1752,12 @@ function fleetParseSpeech(text, todayIso) {
   if (/\b(checked|all good|good to go|looks good|it'?s good)\b/.test(body)) out.checked = true;
   const hits = [];
   for (const k of FLEET_SAY) { k.re.lastIndex = 0; let m; while ((m = k.re.exec(body))) hits.push({ prop: k.prop, at: m.index, end: m.index + m[0].length }); }
+  // "UCR registration" / "hazmat certificate of registration": the plain "registration"
+  // keyword inside them belongs to the longer phrase, not the truck registration.
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (hits.some((o) => o !== h && o.at <= h.at && o.end >= h.end && (o.end - o.at) > (h.end - h.at))) hits.splice(i, 1);
+  }
   hits.sort((a, b) => a.at - b.at);
   // "annual DOT inspection" = three keywords for one field: merge neighbours of the same field
   const segs = [];
@@ -2463,7 +2475,7 @@ function sanitizeImport(field, arr) {
       c.unit = String(c.unit == null ? '' : c.unit).trim();
       if (!c.unit) continue;
       if (!c.id) c.id = uid();
-      for (const k of ['plate', 'make', 'vin', 'warehouse', 'notes', 'lastInspection', 'regExp', 'insExp', 'serviceDue', 'serviceMiles', 'walkedAt', 'driver']) {
+      for (const k of ['plate', 'make', 'vin', 'warehouse', 'notes', 'lastInspection', 'regExp', 'insExp', 'ucrExp', 'hazmatExp', 'serviceDue', 'serviceMiles', 'walkedAt', 'driver']) {
         if (c[k] !== undefined && c[k] !== null && typeof c[k] !== 'string') c[k] = String(c[k]);
       }
       c.inspections = (Array.isArray(c.inspections) ? c.inspections : [])

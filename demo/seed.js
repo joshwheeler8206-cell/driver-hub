@@ -2136,18 +2136,18 @@ var __SEED_DBS__ = {
 "make": "2021 Freightliner M2 106",
 "vin": "3ALACWFC5MDMX4121",
 "warehouse": "OKC North",
-"lastInspection": "2026-07-20",
-"regExp": "2027-06-15",
-"insExp": "2027-04-26",
-"serviceDue": "2027-01-01",
+"lastInspection": "2026-08-16",
+"regExp": "2027-07-12",
+"insExp": "2027-05-23",
+"serviceDue": "2027-01-28",
 "serviceMiles": "128,000",
 "notes": "",
 "driver": "Marcus Reed",
 "inspections": [
 {
 "id": "i28Ma",
-"date": "2026-10-20",
-"at": "2026-10-20T15:00:00.000Z",
+"date": "2026-11-16",
+"at": "2026-11-16T15:00:00.000Z",
 "driver": "Marcus Reed",
 "ratings": {
 "cab": "attn",
@@ -2169,8 +2169,8 @@ var __SEED_DBS__ = {
 },
 {
 "id": "i14Ma",
-"date": "2026-11-03",
-"at": "2026-11-03T15:00:00.000Z",
+"date": "2026-11-30",
+"at": "2026-11-30T15:00:00.000Z",
 "driver": "Marcus Reed",
 "ratings": {
 "cab": "attn",
@@ -2192,8 +2192,8 @@ var __SEED_DBS__ = {
 },
 {
 "id": "i1Ma",
-"date": "2026-11-16",
-"at": "2026-11-16T15:00:00.000Z",
+"date": "2026-12-13",
+"at": "2026-12-13T15:00:00.000Z",
 "driver": "Marcus Reed",
 "ratings": {
 "cab": "fail",
@@ -2224,7 +2224,7 @@ var __SEED_DBS__ = {
 "firstaid": "ok",
 "scraper": "missing"
 },
-"at": "2026-11-16T15:00:00.000Z"
+"at": "2026-12-13T15:00:00.000Z"
 }
 },
 {
@@ -2234,18 +2234,18 @@ var __SEED_DBS__ = {
 "make": "2019 Isuzu NPR-HD",
 "vin": "JALC4W162K7004150",
 "warehouse": "OKC North",
-"lastInspection": "2025-11-11",
-"regExp": "2027-02-20",
-"insExp": "2027-04-26",
-"serviceDue": "2026-12-07",
+"lastInspection": "2025-12-08",
+"regExp": "2027-03-19",
+"insExp": "2027-05-23",
+"serviceDue": "2027-01-03",
 "serviceMiles": "",
 "notes": "Inspection booked at Rush Truck Center",
 "driver": "Alicia Santos",
 "inspections": [
 {
 "id": "i21Al",
-"date": "2026-10-27",
-"at": "2026-10-27T15:00:00.000Z",
+"date": "2026-11-23",
+"at": "2026-11-23T15:00:00.000Z",
 "driver": "Alicia Santos",
 "ratings": {
 "cab": "good",
@@ -2267,8 +2267,8 @@ var __SEED_DBS__ = {
 },
 {
 "id": "i2Al",
-"date": "2026-11-15",
-"at": "2026-11-15T15:00:00.000Z",
+"date": "2026-12-12",
+"at": "2026-12-12T15:00:00.000Z",
 "driver": "Alicia Santos",
 "ratings": {
 "cab": "good",
@@ -2299,7 +2299,7 @@ var __SEED_DBS__ = {
 "firstaid": "ok",
 "scraper": "ok"
 },
-"at": "2026-11-16T15:00:00.000Z"
+"at": "2026-12-13T15:00:00.000Z"
 }
 },
 {
@@ -2309,18 +2309,18 @@ var __SEED_DBS__ = {
 "make": "2022 Hino 268A",
 "vin": "5PVNJ8JV4N4S42001",
 "warehouse": "Tulsa Yard",
-"lastInspection": "2026-05-01",
-"regExp": "2026-11-28",
-"insExp": "2027-04-26",
-"serviceDue": "2027-01-26",
+"lastInspection": "2026-05-28",
+"regExp": "2026-12-25",
+"insExp": "2027-05-23",
+"serviceDue": "2027-02-22",
 "serviceMiles": "",
 "notes": "",
 "driver": "Darrell Whitfield",
 "inspections": [
 {
 "id": "i3Da",
-"date": "2026-11-14",
-"at": "2026-11-14T15:00:00.000Z",
+"date": "2026-12-11",
+"at": "2026-12-11T15:00:00.000Z",
 "driver": "Darrell Whitfield",
 "ratings": {
 "cab": "good",
@@ -2349,10 +2349,10 @@ var __SEED_DBS__ = {
 "make": "2020 International MV607",
 "vin": "1HTEUMML3LH431002",
 "warehouse": "Dallas Metro",
-"lastInspection": "2026-09-18",
-"regExp": "2027-09-13",
-"insExp": "2027-04-26",
-"serviceDue": "2026-11-11",
+"lastInspection": "2026-10-15",
+"regExp": "2027-10-10",
+"insExp": "2027-05-23",
+"serviceDue": "2026-12-08",
 "serviceMiles": "96,500",
 "notes": ""
 },
@@ -2363,18 +2363,18 @@ var __SEED_DBS__ = {
 "make": "2023 Freightliner M2 106",
 "vin": "3ALACWFC1PDNX4380",
 "warehouse": "OKC North",
-"lastInspection": "2026-10-18",
-"regExp": "2027-10-13",
-"insExp": "2027-04-26",
-"serviceDue": "2027-02-10",
+"lastInspection": "2026-11-14",
+"regExp": "2027-11-09",
+"insExp": "2027-05-23",
+"serviceDue": "2027-03-09",
 "serviceMiles": "",
 "notes": "",
 "driver": "Kyle Osei",
 "inspections": [
 {
 "id": "i5Ky",
-"date": "2026-11-12",
-"at": "2026-11-12T15:00:00.000Z",
+"date": "2026-12-09",
+"at": "2026-12-09T15:00:00.000Z",
 "driver": "Kyle Osei",
 "ratings": {
 "cab": "good",
@@ -2405,7 +2405,7 @@ var __SEED_DBS__ = {
 "firstaid": "ok",
 "scraper": "ok"
 },
-"at": "2026-11-16T15:00:00.000Z"
+"at": "2026-12-13T15:00:00.000Z"
 }
 }
 ]
