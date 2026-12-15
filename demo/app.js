@@ -710,6 +710,9 @@ function renderHome() {
     dashCard('🚛', 'Fleet', String(fleet.length),
       fleet.length ? (fleet.filter(fleetOutOfService).length ? fleet.filter(fleetOutOfService).length + ' OUT OF SERVICE' : 'All units cleared') + ' · inspection / reg / ins / service' : 'No units yet',
       () => renderFleetView()),
+    dashCard('🎬', 'How-To Video', '▶',
+      'Step-by-step guide to every screen',
+      () => renderHelpView()),
   ]);
   view.appendChild(grid);
 
@@ -765,6 +768,70 @@ function renderHome() {
         'https://joshwheeler8206-cell.github.io/showcase/', '_blank')
     }, ['📖 See the story behind these apps'])
   ]));
+}
+
+/* ============================== How-To video ============================== */
+// The instructional video lives in media/ (not precached by the service worker —
+// it is large and streamed with range requests, so it needs a connection).
+// The /demo/ build shares the main app's copy instead of shipping a second one.
+function helpMedia(file) {
+  const inDemo = typeof location !== 'undefined' && /\/demo\/[^/]*$/.test(location.pathname);
+  return (inDemo ? '../media/' : 'media/') + file;
+}
+
+function fmtClock(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+
+function renderHelpView() {
+  setAccent('#2563eb');
+  homeSubview = 'help';
+  const view = document.getElementById('view');
+  view.innerHTML = '';
+  view.appendChild(el('div', { class: 'route-head' }, [
+    el('button', { class: 'btn ghost small', onclick: () => renderHome() }, ['← Home']),
+  ]));
+  const video = el('video', {
+    class: 'help-video', controls: true, playsinline: true, preload: 'metadata',
+    poster: helpMedia('driver-hub-howto-poster.jpg'),
+  });
+  video.appendChild(el('source', { src: helpMedia('driver-hub-howto.mp4'), type: 'video/mp4' }));
+  video.appendChild(el('track', { kind: 'captions', src: helpMedia('driver-hub-howto.vtt'), srclang: 'en', label: 'English', default: true }));
+  const status = el('p', { class: 'sub help-status' }, ['']);
+  video.addEventListener('error', () => {
+    status.textContent = navigator.onLine === false
+      ? 'The How-To video needs an internet connection. Connect and try again.'
+      : 'The How-To video could not be loaded right now. Try again in a minute.';
+  }, true);
+  const chapters = el('div', { class: 'help-chapters' }, [el('p', { class: 'sub' }, ['Loading chapters…'])]);
+  view.appendChild(el('div', { class: 'card' }, [
+    el('h2', { class: 'card-title' }, ['🎬 How-To Video']),
+    el('p', { class: 'sub', style: 'margin:0 0 10px' }, ['A step-by-step guide to every part of Driver Hub. Tap a chapter to jump straight to it. Captions are on; turn them off in the player.']),
+    video,
+    status,
+  ]));
+  view.appendChild(el('div', { class: 'card' }, [el('h2', { class: 'card-title' }, ['Chapters']), chapters]));
+  fetch(helpMedia('driver-hub-howto-chapters.json')).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((list) => {
+    chapters.innerHTML = '';
+    list.forEach((c, i) => {
+      chapters.appendChild(el('button', {
+        class: 'help-chapter', type: 'button',
+        onclick: () => {
+          try { video.currentTime = c.start; } catch (e) { /* metadata not loaded yet */ video.addEventListener('loadedmetadata', () => { video.currentTime = c.start; }, { once: true }); }
+          const p = video.play(); if (p && p.catch) p.catch(() => {});
+          video.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+      }, [
+        el('span', { class: 'hc-num' }, [String(i)]),
+        el('span', { class: 'hc-title' }, [c.title]),
+        el('span', { class: 'hc-time' }, [fmtClock(c.start)]),
+      ]));
+    });
+  }).catch(() => {
+    chapters.innerHTML = '';
+    chapters.appendChild(el('p', { class: 'sub' }, ['Chapters need an internet connection.']));
+  });
 }
 
 function anniversariesUpcoming(fromISO, windowDays) {
@@ -2920,6 +2987,7 @@ function makeSigPad(label, initial, opts) {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let inked = !!initial;  // white background is opaque, so pixels can't tell a blank pad from a signed one
   if (initial && typeof Image !== 'undefined') {
     const img = new Image();
     img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -2935,7 +3003,7 @@ function makeSigPad(label, initial, opts) {
     return { x: (src.clientX - r.left) * (canvas.width / r.width), y: (src.clientY - r.top) * (canvas.height / r.height) };
   };
   const down = (e) => { if (opts.locked) return; e.preventDefault(); drawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
-  const move = (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+  const move = (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); inked = true; };
   const up = () => (drawing = false);
   canvas.addEventListener('mousedown', down);
   canvas.addEventListener('mousemove', move);
@@ -2949,10 +3017,10 @@ function makeSigPad(label, initial, opts) {
   if (opts.signedAt) bar.appendChild(el('span', { class: 'sig-lock' }, ['🔒 locked · signed ' + fmtDateTime(opts.signedAt)]));
   else if (opts.locked) bar.appendChild(el('span', { class: 'sig-lock' }, ['🔒 signed (time not recorded)']));
   if (opts.locked && opts.onVoid) bar.appendChild(el('button', { class: 'btn ghost small danger', onclick: opts.onVoid }, ['Void']));
-  if (!opts.locked) bar.appendChild(el('button', { class: 'btn ghost small', onclick: () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); } }, ['Clear']));
+  if (!opts.locked) bar.appendChild(el('button', { class: 'btn ghost small', onclick: () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); inked = false; } }, ['Clear']));
   wrap.appendChild(bar);
   wrap.appendChild(canvas);
-  return { wrap, canvas, get: () => (ctx.getImageData(0, 0, canvas.width, canvas.height).data.some((v, i) => i % 4 === 3 && v > 0) ? canvas.toDataURL() : null) };
+  return { wrap, canvas, get: () => (inked ? canvas.toDataURL() : null) };
 }
 
 function field(labelText, id, type, value, extra = {}) {

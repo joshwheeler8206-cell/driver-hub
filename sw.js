@@ -1,4 +1,4 @@
-const CACHE = 'driver-hub-v67';
+const CACHE = 'driver-hub-v68';
 const ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,8 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  // How-To video: big + streamed with range requests — leave it to the network, never cache it.
+  if (new URL(e.request.url).pathname.indexOf('/media/') !== -1) return;
   e.respondWith(
     caches.match(e.request).then((cached) => {
       if (cached) return cached;

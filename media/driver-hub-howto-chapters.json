@@ -1,0 +1,46 @@
+[
+ {
+  "title": "Welcome",
+  "start": 0
+ },
+ {
+  "title": "Getting started",
+  "start": 11.9
+ },
+ {
+  "title": "Home & alerts",
+  "start": 50.7
+ },
+ {
+  "title": "Add a driver",
+  "start": 77.6
+ },
+ {
+  "title": "New-hire training",
+  "start": 108.3
+ },
+ {
+  "title": "PACE drive",
+  "start": 211.0
+ },
+ {
+  "title": "Quarterly review",
+  "start": 264.8
+ },
+ {
+  "title": "Certifications",
+  "start": 289.4
+ },
+ {
+  "title": "Fleet & walk-through",
+  "start": 311.2
+ },
+ {
+  "title": "Routes",
+  "start": 378.0
+ },
+ {
+  "title": "Backup & devices",
+  "start": 394.1
+ }
+]
