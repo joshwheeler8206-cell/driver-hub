@@ -2490,6 +2490,7 @@ function readBackup(obj) {
 // id, and the newer winter check / walk-through stamp is kept from either side.
 function mergeFleetUnit(cur, inc) {
   const out = { ...cur, ...inc };
+  if (cur.id) out.id = cur.id;   // a unit keeps its id on this device (files without ids get a fresh one each import)
   const byId = new Map();
   for (const x of [...(Array.isArray(cur.inspections) ? cur.inspections : []), ...(Array.isArray(inc.inspections) ? inc.inspections : [])]) {
     if (x && x.id) byId.set(x.id, x);
@@ -2518,7 +2519,9 @@ function mergeStore(field, incoming, existing) {
     if (cur === undefined) {
       out.push(r); byKey.set(k, r); added++;
     } else {
-      const next = field === 'fleet' ? mergeFleetUnit(cur, r) : r;
+      // Fleet + roster: a field the file doesn't carry keeps this device's value, so a
+      // partial file (e.g. just names + expirations) can't wipe licence #, warehouse, phone…
+      const next = field === 'fleet' ? mergeFleetUnit(cur, r) : field === 'roster' ? { ...cur, ...r } : r;
       if (JSON.stringify(cur) !== JSON.stringify(next)) {
         const idx = out.indexOf(cur);
         out[idx] = next; byKey.set(k, next); updated++;
@@ -2572,6 +2575,9 @@ function importBackupText(text, mode) {
   const data = readBackup(obj);
   const report = [];
   for (const s of ALL_STORES) {
+    // A store the file doesn't carry at all is left exactly as it is — even in Replace mode —
+    // so a partial file (say, just drivers + trucks) can never erase reviews or training.
+    if (!Array.isArray(data[s.field])) { report.push(s.label + ': not in this file — unchanged'); continue; }
     const incoming = sanitizeImport(s.field, data[s.field]);
     if (mode === 'replace') {
       s.set(incoming.slice());

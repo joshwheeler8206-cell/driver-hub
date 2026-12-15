@@ -1,4 +1,4 @@
-const CACHE = 'driver-hub-v68';
+const CACHE = 'driver-hub-v69';
 const ASSETS = [
   './',
   './index.html',
