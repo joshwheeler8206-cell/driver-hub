@@ -96,6 +96,8 @@ window.HUB_ES = {
   'on the road with an INCOMPLETE driver file': 'en la carretera con el expediente INCOMPLETO',
   'Finish "Day 1–2 · Driver File & LMS" (LMS modules, DQ file, road test) before more road training.':
     'Termina "Día 1–2 · Expediente del conductor y LMS" (módulos LMS, expediente DQ, prueba de manejo) antes de más formación en carretera.',
+  'released, but the sign-off file is no longer complete': 'autorizado, pero el expediente de firmas ya no está completo',
+  '⚠️ NOT SAVED — this device could not store your last change. Tap Backup All on Home now, then close and reopen the app.': '⚠️ NO SE GUARDÓ — este dispositivo no pudo guardar tu último cambio. Toca Respaldar todo en Inicio ahora, luego cierra y vuelve a abrir la app.',
   'released WITHOUT a complete driver file': 'autorizado SIN un expediente completo',
   'Fix the Day 1–2 file (LMS / DQ file / road test) before they drive.': 'Corrige el expediente del Día 1–2 (LMS / expediente DQ / prueba de manejo) antes de que maneje.',
 
@@ -538,6 +540,7 @@ window.HUB_ES_PATTERNS = [
   [/^Check-Off not fully signed yet \((.+)\) — finish the table above\.$/, 'La lista de verificación todavía no está totalmente firmada ($1) — termina la tabla.'],
   [/^Check-Off: (.+)$/, 'Lista de verificación: @1'],
   [/^Phase complete: (.+)$/, 'Fase completa: @1'],
+  [/^Still needed: (.+)$/, 'Todavía falta: ~1'],
   [/^Phase signed\. Still needed: (.+)$/, 'Fase firmada. Todavía falta: ~1'],
   [/^🚫 Blocked: release requires the full .+ Still needed: (.+)$/, '🚫 Bloqueado: para autorizar se necesita completar la fase "Día 5+ · Lista de verificación, cumplimiento y autorización" (lista firmada, enviada a cumplimiento, firmas del DOT/operaciones). Todavía falta: ~1'],
   [/^(\d+) item\(s\) signed off for (.+)\.$/, '$1 punto(s) aprobados en @2.'],

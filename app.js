@@ -108,6 +108,7 @@ const FLEET_KEY = 'usaf_fleet_v1';
 const canIdb = typeof indexedDB !== 'undefined';
 const _dbCache = {};
 const _queues = {};
+const _readFailed = {};   // a store that could not be READ must never be overwritten with an empty list
 
 function idbOpen(dbName) {
   if (_dbCache[dbName]) return _dbCache[dbName];
@@ -119,6 +120,7 @@ function idbOpen(dbName) {
       req.onerror = () => reject(req.error);
     } catch (e) { reject(e); }
   });
+  _dbCache[dbName].catch(() => { delete _dbCache[dbName]; });   // let the next save try again
   return _dbCache[dbName];
 }
 
@@ -128,9 +130,9 @@ async function idbGet(dbName, key) {
     return await new Promise((resolve) => {
       const req = db.transaction('kv', 'readonly').objectStore('kv').get(key);
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onerror = () => { _readFailed[dbName] = true; resolve(null); };
     });
-  } catch (e) { return null; }
+  } catch (e) { _readFailed[dbName] = true; return null; }
 }
 
 async function idbSet(dbName, key, value) {
@@ -141,6 +143,7 @@ async function idbSet(dbName, key, value) {
       tx.objectStore('kv').put(value, key);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);   // full storage aborts without an error event; unanswered it would block every later save
     });
   } catch (e) { return false; }
 }
@@ -149,7 +152,11 @@ function persist(dbName, key, data) {
   const snapshot = JSON.parse(JSON.stringify(data));
   if (canIdb) {
     _queues[dbName] = (_queues[dbName] || Promise.resolve())
-      .then(() => idbSet(dbName, key, snapshot)).catch(() => {});
+      .then(() => (_readFailed[dbName] ? false : idbSet(dbName, key, snapshot))).catch(() => false)
+      .then((ok) => {
+        if (ok === false) toast('⚠️ NOT SAVED — this device could not store your last change. Tap Backup All on Home now, then close and reopen the app.', 12000);
+        return ok;
+      });
     updateTrainBadge();
     scheduleAutoBackup();
     return _queues[dbName];
@@ -321,6 +328,16 @@ function syncRosterCerts(r) {
     }
   });
   persist(CERTS_DB, CERTS_KEY, drivers);
+}
+
+// The other direction: a roster-linked cert renewed (or removed) on the Certs tab
+// updates the roster, or the next sync would put the old expired date back.
+function syncCertToRoster(d, c, expiry) {
+  const m = c.src === 'roster' && ROSTER_CERT_MAP.find((x) => x.label === c.label);
+  const r = m && rosterFind(d.name);
+  if (!r) return;
+  r[m.field] = expiry;
+  persist(ROSTER_DB, ROSTER_KEY, roster);
 }
 
 function ensureRosterDatalist() {
@@ -670,7 +687,7 @@ function renderHome() {
   const evalsThisYear = evals.filter((r) => (r.evalDate || '').startsWith(String(new Date().getFullYear()))).length;
 
   const latestPace = paceEvals.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-  const pacesDue = paceEvals.filter((p) => p.nextPaceDate && p.nextPaceDate <= todayISO()).length;
+  const pacesDue = pacesDueNow().length;
 
   const latestRoute = routes.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
 
@@ -761,14 +778,6 @@ function renderHome() {
   view.appendChild(el('footer', { class: 'app-footer' }, [
     el('span', { class: 'fl' }, ['U.S. AutoForce']),
     ' · Driver Hub v1.0 · Field Operations · Data stays on this device',
-  ]));
-  view.appendChild(el('p', { class: 'app-footer', style: 'margin-top:6px' }, [
-    el('button', {
-      class: 'linkbtn', type: 'button',
-      style: 'background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;opacity:.8',
-      onclick: () => window.open(
-        'https://joshwheeler8206-cell.github.io/showcase/', '_blank')
-    }, ['📖 See the story behind these apps'])
   ]));
 }
 
@@ -2197,6 +2206,17 @@ function openFleetServiceList() {
   w.document.close();
 }
 
+// A newer PACE drive replaces the due date on that driver's older ones.
+function pacesDueNow() {
+  const last = new Map();
+  for (const p of paceEvals) {
+    const k = String(p.driver || '').trim().toLowerCase() || p.id;
+    const cur = last.get(k);
+    if (!cur || String(p.date || '') >= String(cur.date || '')) last.set(k, p);
+  }
+  return [...last.values()].filter((p) => p.nextPaceDate && p.nextPaceDate <= todayISO());
+}
+
 function collectAttentionItems() {
   const items = [];
 
@@ -2257,7 +2277,7 @@ function collectAttentionItems() {
     }
   }
 
-  const pacedue = paceEvals.filter((p) => p.nextPaceDate && p.nextPaceDate <= todayISO());
+  const pacedue = pacesDueNow();
   for (const p of pacedue) {
     items.push({ kind: 'driver',
       icon: '⏱️', title: (p.driver || p.evaluator || 'driver') + ' — PACE drive due',
@@ -2293,6 +2313,14 @@ function collectAttentionItems() {
       items.push({ kind: 'driver',
         icon: '⚠️', title: t.name + ' — released WITHOUT a complete driver file',
         sub: 'Fix the Day 1–2 file (LMS / DQ file / road test) before they drive.',
+        cls: 'danger',
+        go: () => { switchTab('training'); openTrainee(t.id); },
+      });
+    } else if (processGateMsg(t).length) {
+      // e.g. the DOT signature was voided, or an item was unchecked, after release
+      items.push({ kind: 'driver',
+        icon: '⚠️', title: t.name + ' — released, but the sign-off file is no longer complete',
+        sub: 'Still needed: ' + processGateMsg(t).join('; '),
         cls: 'danger',
         go: () => { switchTab('training'); openTrainee(t.id); },
       });
@@ -2755,7 +2783,7 @@ function openDossier() {
   view.innerHTML = '';
   view.appendChild(el('div', { class: 'page-head' }, [el('h2', { class: 'page-title' }, ['Driver Dossier'])]));
   const selWrap = el('div', { class: 'sc-sel' });
-  const sel = el('select', { onchange: (e) => renderDossierFor(e.target.value) });
+  const sel = el('select', { onchange: (e) => renderDossierFor(e.target.value, body) });
   for (const n of names) sel.appendChild(el('option', { value: n }, [n]));
   selWrap.appendChild(sel);
   view.appendChild(selWrap);
@@ -2797,7 +2825,7 @@ function renderDossierFor(name, body) {
     for (const h of ['Date', 'Assessor', 'SAT %', 'NI Items', 'Notes']) head.appendChild(el('th', {}, [h]));
     tbl.appendChild(head);
     for (const r of reviews) {
-      const rs = driverStats(r.driverName);
+      const rs = driverStats(r.driverName, [r]);
       const ni = countNI(r);
       tbl.appendChild(el('tr', {}, [
         el('td', {}, [r.evalDate || '—']),
@@ -2819,10 +2847,10 @@ function renderDossierFor(name, body) {
       el('strong', {}, ['Status:']), ' ' + trainStatusOf(tr).replace('-', ' ') + ' · ' + p.pct + '% complete' +
       (tr.hireDate ? ' · Hired ' + tr.hireDate : '') + (tr.trainer ? ' · Trainer ' + tr.trainer : ''),
     ]));
-    const topicsDone = Object.values(tr.topics || {}).filter((t) => t && t.date).map((t) => t.date).join(', ');
-    const milesDone = Object.values(tr.milestones || {}).filter((m) => m && m.date);
+    const topicsDone = Object.entries(tr.topics || {}).filter(([, t]) => t && t.date).map(([n, t]) => n + ' (' + t.date + ')').join(', ');
+    const milesDone = Object.entries(tr.milestones || {}).filter(([, m]) => m && m.date);
     trainSec.appendChild(el('p', { class: 'rsub' }, ['Completed topics: ' + (topicsDone || 'none yet')]));
-    if (milesDone.length) trainSec.appendChild(el('p', { class: 'rsub' }, ['Milestones reached: ' + milesDone.map((m) => m.date).join(', ')]));
+    if (milesDone.length) trainSec.appendChild(el('p', { class: 'rsub' }, ['Milestones reached: ' + milesDone.map(([n, m]) => n + ' (' + m.date + ')').join(', ')]));
     trainSec.appendChild(el('p', { class: 'rsub' }, ['Check-Off: ' + coCount(tr) + '/' + CHECKOFF_TOTAL + ' items signed']));
     if (tr.notes) trainSec.appendChild(el('p', { class: 'rsub' }, ['Trainer notes: ' + tr.notes]));
   }
@@ -3019,14 +3047,14 @@ function makeSigPad(label, initial, opts) {
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#111827';
-  let drawing = false;
+  let drawing = false, redrawn = false;
   const pos = (e) => {
     const r = canvas.getBoundingClientRect();
     const src = e.touches ? e.touches[0] : e;
     return { x: (src.clientX - r.left) * (canvas.width / r.width), y: (src.clientY - r.top) * (canvas.height / r.height) };
   };
   const down = (e) => { if (opts.locked) return; e.preventDefault(); drawing = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
-  const move = (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); inked = true; };
+  const move = (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); inked = true; redrawn = true; };
   const up = () => (drawing = false);
   canvas.addEventListener('mousedown', down);
   canvas.addEventListener('mousemove', move);
@@ -3040,10 +3068,10 @@ function makeSigPad(label, initial, opts) {
   if (opts.signedAt) bar.appendChild(el('span', { class: 'sig-lock' }, ['🔒 locked · signed ' + fmtDateTime(opts.signedAt)]));
   else if (opts.locked) bar.appendChild(el('span', { class: 'sig-lock' }, ['🔒 signed (time not recorded)']));
   if (opts.locked && opts.onVoid) bar.appendChild(el('button', { class: 'btn ghost small danger', onclick: opts.onVoid }, ['Void']));
-  if (!opts.locked) bar.appendChild(el('button', { class: 'btn ghost small', onclick: () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); inked = false; } }, ['Clear']));
+  if (!opts.locked) bar.appendChild(el('button', { class: 'btn ghost small', onclick: () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); inked = false; redrawn = true; } }, ['Clear']));
   wrap.appendChild(bar);
   wrap.appendChild(canvas);
-  return { wrap, canvas, get: () => (inked ? canvas.toDataURL() : null) };
+  return { wrap, canvas, get: () => (!inked ? null : initial && !redrawn ? initial : canvas.toDataURL()) };
 }
 
 function field(labelText, id, type, value, extra = {}) {
@@ -3109,8 +3137,8 @@ function renderReviewFormInto(view) {
     el('textarea', { class: 'notes overall', rows: 5, placeholder: 'Coaching observations, strengths, or improvement plans…', oninput: (e) => { current.overallNotes = e.target.value; } }, [current.overallNotes]),
   ]));
 
-  const sigDriver = makeSigPad('Driver Signature');
-  const sigAssessor = makeSigPad('Assessor Signature');
+  const sigDriver = makeSigPad('Driver Signature', current.driverSig);
+  const sigAssessor = makeSigPad('Assessor Signature', current.assessorSig);
   current._sigDriver = sigDriver;
   current._sigAssessor = sigAssessor;
 
@@ -3129,6 +3157,7 @@ function renderReviewFormInto(view) {
     el('button', { type: 'button', class: 'btn ghost big', onclick: () => resetEval() }, ['Reset']),
   ]));
 
+  keepDraft(form, current, { driverName: 'driverName', driverId: 'driverId', warehouse: 'warehouse', hireDate: 'hireDate', licenseExp: 'licenseExp', medCardExp: 'medCardExp', evalDate: 'evalDate', assessor: 'assessor' });
   view.appendChild(form);
   reviewUpdateProgress();
 }
@@ -3148,6 +3177,14 @@ function reviewUpdateProgress() {
   const pct = total ? Math.round((done / total) * 100) : 0;
   const bar = document.querySelector('.progress');
   if (bar) bar.innerHTML = '<div class="progress-fill" style="width:' + pct + '%"></div><span>' + pct + '% rated</span>';
+}
+
+// Keeps the open form's typed fields on the record as they change, so leaving the
+// tab mid ride-along (to check a cert, say) and coming back loses nothing.
+function keepDraft(form, current, map) {
+  const sync = () => { for (const [id, prop] of Object.entries(map)) { const n = document.getElementById(id); if (n) current[prop] = n.value; } };
+  form.addEventListener('input', sync);
+  form.addEventListener('change', sync);
 }
 
 function formValue(id) {
@@ -3368,7 +3405,7 @@ function renderQuarterlyInto(view) {
   view.appendChild(el('div', { class: 'page-head' }, [el('h2', { class: 'page-title' }, ['Quarterly Summary'])]));
 
   const qselect = el('div', { class: 'qsel' });
-  const sel = el('select', { class: 'qsel-select', onchange: (e) => renderQuarterlyFor(e.target.value) });
+  const sel = el('select', { class: 'qsel-select', onchange: (e) => renderQuarterlyFor(e.target.value, body) });
   const allKeys = keys.length ? keys : [quarterKey(todayISO())];
   for (const k of allKeys) sel.appendChild(el('option', { value: k }, [k]));
   sel.value = selected;
@@ -3484,8 +3521,8 @@ function printQuarter(key) {
   w.document.close();
 }
 
-function driverStats(name) {
-  const ev = evals.filter((r) => r.driverName === name);
+function driverStats(name, only) {
+  const ev = only || evals.filter((r) => r.driverName === name);
   const perArea = {};
   const ni = new Map();
   let sat = 0, rated = 0;
@@ -3545,7 +3582,7 @@ function renderTrendsInto(view) {
     return;
   }
   const selWrap = el('div', { class: 'sc-sel' });
-  const sel = el('select', { onchange: (e) => renderScorecardFor(e.target.value) });
+  const sel = el('select', { onchange: (e) => renderScorecardFor(e.target.value, body) });
   for (const d of driversList) sel.appendChild(el('option', { value: d }, [d]));
   selWrap.appendChild(sel);
   view.appendChild(selWrap);
@@ -3982,7 +4019,7 @@ function onRoad(t) {
 function setTraineeRegion(tr, region) {
   ensureProcess(tr).process.region = region;
   try { localStorage.setItem('trainRegion', region); } catch (e) {}
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
 }
 
@@ -4001,7 +4038,7 @@ function toggleProcessItem(tr, key, label) {
   const s = procItem(tr, key, label);
   if (s.d) { s.d = ''; s.i = ''; }
   else { s.d = todayISO(); s.i = tr.trainer || ''; }
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   const phDone = phaseItemsDone(tr, key);
   renderTraineeDetail();
   toast(s.d ? (phDone ? 'Phase complete: ' + ph.title : 'Signed off.') : 'Cleared.');
@@ -4024,7 +4061,7 @@ function phaseMark(tr, key) {
     const s = procItem(tr, key, it);
     if (!s.d) { s.d = todayISO(); s.i = trainer; }
   }
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
   const miss = processGateMsg(tr);
   toast(miss.length ? 'Phase signed. Still needed: ' + miss.join('; ') : 'ALL PHASES COMPLETE — driver file done.');
@@ -4138,7 +4175,7 @@ function newTrainee(name, hireDate, trainer) {
   for (const t of TOPICS) topics[t] = { date: '', trainer: '' };
   const milestones = {};
   for (const m of MILESTONES) milestones[m] = { date: '', notes: '' };
-  const tr = { id: uid(), auditId: auditId('TRN'), name, hireDate, trainer, topics, milestones, notes: '' };
+  const tr = { id: uid(), auditId: auditId('TRN'), createdAt: new Date().toISOString(), name, hireDate, trainer, topics, milestones, notes: '' };
   return ensureTraits(tr);
 }
 
@@ -4299,7 +4336,7 @@ function renderCheckoffCard(tr) {
 
 function checkoffGroup(tr, g) {
   const open = !!state.training.coOpen[g.name];
-  const done = g.items.filter((it) => coItem(tr, it).date).length;
+  const done = g.items.filter((it) => coDone(coItem(tr, it))).length;
   return el('div', { class: 'co-group' }, [
     el('button', { class: 'co-head' + (open ? ' open' : ''), onclick: () => toggleCoGroup(g.name) }, [
       el('span', { class: 'co-title' }, [g.name]),
@@ -4334,7 +4371,7 @@ function coTable(tr, g) {
       el('div', { class: 'co-date' }, [el('input', { type: 'date', class: 'co-input', value: s.date, onchange: (e) => { s.date = e.target.value; saveCo(tr); refreshCo(e.target); } })]),
     ]));
   }
-  const pending = g.items.filter((it) => !coItem(tr, it).date);
+  const pending = g.items.filter((it) => !coDone(coItem(tr, it)));
   wrap.appendChild(el('div', { class: 'co-actions' }, [
     el('button', { class: 'btn ghost small', onclick: () => completeCoGroup(tr, g) }, ['Mark group complete' + (pending.length ? ' (' + pending.length + ')' : '')]),
   ]));
@@ -4342,13 +4379,14 @@ function coTable(tr, g) {
 }
 
 function saveCo(tr) {
+  stampRecord(tr, 'TRN');
   persist(TRAIN_DB, TRAIN_KEY, trainees);
 }
 function refreshCo(input) {
   const row = input.closest ? input.closest('.co-row') : null;
   if (row) {
     const vals = row.querySelectorAll('.co-input');
-    const complete = vals.length === 3 && Array.from(vals).every((v) => v.value && v.value.trim());
+    const complete = vals.length === 3 && coDone({ driver: vals[0].value, trainer: vals[1].value, date: vals[2].value });
     row.classList.toggle('done', complete);
   }
   const group = input.closest ? input.closest('.co-group') : null;
@@ -4371,7 +4409,7 @@ function refreshCo(input) {
 }
 
 function completeCoGroup(tr, g) {
-  const pending = g.items.filter((it) => !coItem(tr, it).date);
+  const pending = g.items.filter((it) => !coDone(coItem(tr, it)));
   if (!pending.length) { toast('This group is already signed off.'); return; }
   // The compliance review is initialled by DOT Compliance Support, not by the
   // trainer, so it keeps its own initials (the trainer's are reused everywhere else).
@@ -4399,7 +4437,7 @@ function completeCoGroup(tr, g) {
     }
   }
   let driverInit = (tr.coDriverInitials || '').toUpperCase();
-  const needDriver = pending.some((it) => !coItem(tr, it).driver);
+  const needDriver = pending.some((it) => !coInitOk(coItem(tr, it).driver));
   if (needDriver && !driverInit) {
     const v = prompt('Driver initials for this group?', '');
     if (v === null) return;
@@ -4410,9 +4448,9 @@ function completeCoGroup(tr, g) {
   }
   for (const it of pending) {
     const s = tr.checkoffs[it];
-    s.date = todayISO();
-    s.trainer = initials;
-    if (!s.driver) s.driver = driverInit;
+    if (!s.date) s.date = todayISO();
+    if (!coInitOk(s.trainer)) s.trainer = initials;   // never replace initials someone already entered
+    if (!coInitOk(s.driver)) s.driver = driverInit;
   }
   stampRecord(tr, 'TRN');
   persist(TRAIN_DB, TRAIN_KEY, trainees);
@@ -4425,7 +4463,7 @@ function toggleTopic(t) {
   const s = tr.topics[t];
   if (s.date) { s.date = ''; s.trainer = ''; }
   else { s.date = todayISO(); s.trainer = tr.trainer || ''; }
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
 }
 
@@ -4434,7 +4472,7 @@ function toggleMilestone(m) {
   const s = tr.milestones[m];
   if (!s.date) {
     ensureProcess(tr);
-    if (m === 'Ride-along 1' && !phaseItemsDone(tr, 'p1')) {
+    if (/^Ride-along/.test(m) && !phaseItemsDone(tr, 'p1')) {
       toast('🚫 Blocked: complete the "Day 1–2 · Driver File & LMS" phase (LMS modules, DQ file, road test) before this driver goes on the road with a trainer.');
       return;
     }
@@ -4446,7 +4484,7 @@ function toggleMilestone(m) {
       toast('🚫 Blocked: finish the Day 1–2 file and the Day 3 / Day 4 phases before marking "Ready for release".');
       return;
     }
-    if (m === 'Released / sign-off' && !phaseItemsDone(tr, 'p4')) {
+    if (m === 'Released / sign-off' && processGateMsg(tr).length) {
       toast('🚫 Blocked: release requires the full "Day 5+ · Check-Off, Compliance & Release" phase (check-off fully signed, sent to compliance, DOT/ops signatures). Still needed: ' + processGateMsg(tr).join('; '));
       return;
     }
@@ -4456,6 +4494,7 @@ function toggleMilestone(m) {
     const note = promptMilestoneNote(m, s.notes);
     if (note !== null) s.notes = note;
     if (m === 'Released / sign-off' && s.date) {
+      stampRecord(tr, 'TRN');   // the PDF below prints "last updated"
       try { afTrainReportBoth(tr); } catch (e) { console.error(e); try { afTrainReport(tr); } catch (e2) { console.error(e2); } }
     }
   } else {
@@ -4463,7 +4502,7 @@ function toggleMilestone(m) {
     // ride-along log can be added to over time.
     s.date = '';
   }
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
 }
 
@@ -4478,7 +4517,7 @@ function editMilestoneNote(m) {
   if (note === null) return;
   const changed = note !== (s.notes || '');
   s.notes = note;
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
   if (changed) toast(note ? 'Note saved for "' + m + '"' : 'Note cleared for "' + m + '"');
 }
@@ -4491,7 +4530,7 @@ function promptMilestoneNote(m, existing) {
 function saveTrainNotes() {
   const tr = currentTrainee();
   tr.notes = document.getElementById('traineeNotes').value;
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   toast('Notes saved');
 }
 
@@ -4557,8 +4596,14 @@ function auditId(prefix) {
 function stampRecord(rec, prefix) {
   if (!rec || typeof rec !== 'object') return rec;
   const now = new Date().toISOString();
-  if (!rec.auditId) rec.auditId = auditId(prefix);
-  if (!rec.createdAt) { rec.createdAt = now; rec.migrated = true; }
+  const hadId = !!rec.auditId;
+  if (!hadId) rec.auditId = auditId(prefix);
+  if (!rec.createdAt) {
+    // Trainees added before v71 have an audit ID but no created time; their record id starts with the real one.
+    const t = hadId && !rec.migrated ? parseInt(String(rec.id || '').slice(0, -5), 36) : NaN;
+    if (t > 1735689600000 && t <= Date.now()) rec.createdAt = new Date(t).toISOString();
+    else { rec.createdAt = now; rec.migrated = true; }
+  }
   rec.updatedAt = now;
   return rec;
 }
@@ -4672,7 +4717,7 @@ function voidSignature(tr, key) {
   tr.signoffs.voidLog.push({ role: key, label: label, at: new Date().toISOString(), reason: reason.trim() });
   tr.signoffs[key] = '';
   delete tr.signoffs.signedAt[key];
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
   toast(label + ' voided — reason logged. Draw and save the replacement.');
 }
@@ -4687,7 +4732,7 @@ function clearSignoffs(tr) {
     tr.signoffs[r.key] = '';
     delete tr.signoffs.signedAt[r.key];
   }
-  persist(TRAIN_DB, TRAIN_KEY, trainees);
+  saveCo(tr);
   renderTraineeDetail();
   toast('Signatures voided — reason logged.');
 }
@@ -5037,10 +5082,10 @@ function renderCertDriver() {
   ]));
 
   view.appendChild(el('div', { class: 'card' }, [
-    rosterField('Driver Name', 'driverName', d.name, { driverId: 'license' }, { oninput: (e) => { d.name = e.target.value; persist(CERTS_DB, CERTS_KEY, drivers); if (d.driverId) rosterUpsert({ name: d.name, license: d.driverId }); } }),
+    rosterField('Driver Name', 'driverName', d.name, { driverId: 'license' }, { oninput: (e) => { d.name = e.target.value; persist(CERTS_DB, CERTS_KEY, drivers); }, onchange: () => { if (d.driverId) rosterUpsert({ name: d.name, license: d.driverId }); } }),
     el('div', { class: 'field' }, [
       el('span', { class: 'field-label' }, ['Driver ID# / Lic.#']),
-      el('input', { type: 'text', id: 'driverId', placeholder: 'e.g. 4412', value: d.driverId, oninput: (e) => { d.driverId = e.target.value; persist(CERTS_DB, CERTS_KEY, drivers); if (d.name) rosterUpsert({ name: d.name, license: d.driverId }); } }),
+      el('input', { type: 'text', id: 'driverId', placeholder: 'e.g. 4412', value: d.driverId, oninput: (e) => { d.driverId = e.target.value; persist(CERTS_DB, CERTS_KEY, drivers); }, onchange: () => { if (d.name) rosterUpsert({ name: d.name, license: d.driverId }); } }),
     ]),
     el('button', { class: 'btn ghost small danger', onclick: () => deleteCertDriver() }, ['Delete driver']),
   ]));
@@ -5087,6 +5132,7 @@ function certCard(d, c) {
       dateSelects(c.expiry || '', (iso) => {
         if (!iso) return;   // wait for a full date so a half-made pick isn't stored
         c.expiry = iso;
+        syncCertToRoster(d, c, iso);
         persist(CERTS_DB, CERTS_KEY, drivers);
         renderCertDriver();
       }),
@@ -5095,7 +5141,7 @@ function certCard(d, c) {
       el('span', { class: 'field-label' }, ['Notes']),
       el('input', { type: 'text', value: c.notes, placeholder: 'Card #, restrictions, etc.', oninput: (e) => { c.notes = e.target.value; persist(CERTS_DB, CERTS_KEY, drivers); } }),
     ]),
-    el('button', { class: 'btn ghost small danger', onclick: () => { d.certs = d.certs.filter((x) => x.id !== c.id); persist(CERTS_DB, CERTS_KEY, drivers); renderCertDriver(); } }, ['Remove cert']),
+    el('button', { class: 'btn ghost small danger', onclick: () => { syncCertToRoster(d, c, ''); d.certs = d.certs.filter((x) => x.id !== c.id); persist(CERTS_DB, CERTS_KEY, drivers); renderCertDriver(); } }, ['Remove cert']),
   ]);
 }
 
@@ -5466,7 +5512,7 @@ function openRouteReport(id) {
     ]),
   ]));
   report.appendChild(el('h2', {}, ['Route Notes']));
-  report.appendChild(el('p', { class: 'rsub' }, [esc(r.name) + ' • Delivery ' + esc(r.routeDate || 'no date') + ' • ' + r.stops.length + ' stops']));
+  report.appendChild(el('p', { class: 'rsub' }, [(r.name) + ' • Delivery ' + (r.routeDate || 'no date') + ' • ' + r.stops.length + ' stops']));
   const tbl = el('table', { class: 'rtbl' });
   const head = el('tr', {});
   for (const h of ['#', 'Stop', 'C.O.D.', 'Instructions', 'Ride-along Notes']) head.appendChild(el('th', {}, [h]));
@@ -5477,10 +5523,10 @@ function openRouteReport(id) {
   r.stops.forEach((s, i) => {
     tbl.appendChild(el('tr', {}, [
       el('td', {}, [String(i + 1)]),
-      el('td', {}, [esc(s.name) || '—']),
+      el('td', {}, [(s.name) || '—']),
       el('td', {}, [s.cod ? 'Yes' : '']),
-      el('td', {}, [esc(s.instructions) || '—']),
-      el('td', {}, [esc(s.notes) || '—']),
+      el('td', {}, [(s.instructions) || '—']),
+      el('td', {}, [(s.notes) || '—']),
     ]));
   });
   report.appendChild(tbl);
@@ -5728,8 +5774,8 @@ function renderPaceFormInto(view) {
     el('textarea', { class: 'notes overall', rows: 5, placeholder: 'Coaching observations, strengths, or improvement plans…', oninput: (e) => { current.overallNotes = e.target.value; } }, [current.overallNotes]),
   ]));
 
-  const sigEvaluator = makeSigPad('Evaluator Signature');
-  const sigEmployee = makeSigPad('Employee Signature');
+  const sigEvaluator = makeSigPad('Evaluator Signature', current.evaluatorSig);
+  const sigEmployee = makeSigPad('Employee Signature', current.employeeSig);
   current._sigEvaluator = sigEvaluator;
   current._sigEmployee = sigEmployee;
 
@@ -5744,6 +5790,7 @@ function renderPaceFormInto(view) {
     el('button', { type: 'button', class: 'btn ghost big', onclick: () => resetPace() }, ['Reset']),
   ]));
 
+  keepDraft(form, current, { driver: 'driver', exp: 'exp', lic: 'lic', evaluator: 'evaluator', paceDate: 'date', nextPaceDate: 'nextPaceDate', reviewDate: 'reviewDate', trainingCompleteDate: 'trainingCompleteDate' });
   view.appendChild(form);
   paceUpdateProgress();
 }
@@ -6224,20 +6271,25 @@ function openPaceReport(id) {
 
 function registerSW() {
   if ('serviceWorker' in navigator) {
+    const updating = !!navigator.serviceWorker.controller;   // false on the very first visit
     navigator.serviceWorker.register('sw.js');
-    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      const a = document.activeElement;
+      const busy = state.review.current || state.pace.current || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      if (updating && !busy) location.reload();   // otherwise the new version shows next time the app opens
+    });
   }
 }
 
 window.addEventListener('beforeunload', () => {
   const cur = state.review.current;
   if (cur && cur.driverName && evals.findIndex((r) => r.id === cur.id) === -1) {
-    evals.push(JSON.parse(JSON.stringify(cur)));
+    evals.push(JSON.parse(JSON.stringify({ ...cur, _sigDriver: undefined, _sigAssessor: undefined })));
     persist(EVALS_DB, EVALS_KEY, evals);
   }
   const p = state.pace.current;
   if (p && p.evaluator && paceEvals.findIndex((r) => r.id === p.id) === -1) {
-    paceEvals.push(JSON.parse(JSON.stringify(p)));
+    paceEvals.push(JSON.parse(JSON.stringify({ ...p, _sigEvaluator: undefined, _sigEmployee: undefined })));
     persist(PACE_DB, PACE_KEY, paceEvals);
   }
 });
@@ -6445,7 +6497,7 @@ function findPaceForTrainee(tr) {
   let best = null;
   (paceEvals || []).forEach(function (p) {
     const pn = (p && p.driver) ? p.driver.trim().toLowerCase() : '';
-    if (pn === nm) {
+    if (pn === nm && (!best || String(p.date || '') >= String(best.date || ''))) {
       best = p;
     }
   });
