@@ -544,7 +544,9 @@ function here() { return (window.AFSetup && AFSetup.location()) || { name: '', r
 function complianceContacts(region) {
   const list = (REGION_CONTACTS[region] || []).slice();
   const h = here();
-  if (h.coName && h.region === region && !list.some((n) => n.toLowerCase() === h.coName.toLowerCase())) list.unshift(h.coName);
+  // a location can have several compliance people (coName = "A, B")
+  if (h.region === region) String(h.coName || '').split(/\s*[,;]\s*/).filter(Boolean).reverse()
+    .forEach((n) => { if (!list.some((x) => x.toLowerCase() === n.toLowerCase())) list.unshift(n); });
   return list.join(', ');
 }
 

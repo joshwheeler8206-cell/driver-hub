@@ -43,6 +43,7 @@
     'This device could not save the setup. Free up storage, or turn off private browsing, and try again.': 'Este dispositivo no pudo guardar la configuración. Libera espacio o desactiva la navegación privada e intenta otra vez.',
     'Watch how to set up': 'Mira cómo configurarlo', 'Watch how to sign in': 'Mira cómo iniciar sesión', 'Hide the video': 'Ocultar el video',
     'The video needs an internet connection. You can finish setup without it.': 'El video necesita conexión a internet. Puedes terminar la configuración sin él.',
+    '+ Add another compliance contact': '+ Agregar otro contacto de cumplimiento', 'Remove this contact': 'Quitar este contacto', 'Compliance contacts': 'Contactos de cumplimiento',
     'Demo: the PIN is 1234': 'Demo: el PIN es 1234', 'Delete last number': 'Borrar último número', 'Switch language': 'Cambiar idioma'
   };
 
@@ -102,6 +103,22 @@
     return false;
   }
   function emailOk(v) { return !v || /^[^\s@,;?&<>]+@[^\s@,;?&<>]+\.[^\s@,;?&<>]+$/.test(v); }
+  // Several DOT compliance people per location. coName / coEmail stay as comma-joined
+  // strings ("A, B" / "a@x.com,b@y.com") so older apps, setup files and the email
+  // fallback keep working; the list itself lives in location.compliance.
+  function splitList(v) { return String(v || '').split(/\s*[,;]\s*/).filter(Boolean); }
+  function coList(L) {
+    if (L && Array.isArray(L.compliance)) return L.compliance.filter(function (c) { return c && (c.name || c.email); }).map(function (c) { return { name: String(c.name || ''), email: String(c.email || '') }; });
+    var n = splitList(L && L.coName), e = splitList(L && L.coEmail), out = [];
+    for (var i = 0; i < Math.max(n.length, e.length); i++) out.push({ name: n[i] || '', email: e[i] || '' });
+    return out;
+  }
+  function withCo(loc, list) {
+    loc.compliance = list;
+    loc.coName = list.map(function (c) { return c.name; }).filter(Boolean).join(', ');
+    loc.coEmail = list.map(function (c) { return c.email; }).filter(Boolean).join(',');
+    return loc;
+  }
 
   /* ---------- the full-screen gate ---------- */
   var screen = null;                                           // re-drawn when the language changes
@@ -180,8 +197,10 @@
 
   /* ---------- screens ---------- */
   function locationScreen(editing) {
+    var coRows = null;                                         // kept across a language switch
     return function () {
       var L = editing ? location_() || {} : data.location || {}, region = L.region || '';
+      if (coRows == null) coRows = Math.max(1, coList(L).length);
       head('Set up this location', editing ? '' : 'One time on this device. It fills in the forms for everyone who uses it.', editing ? '' : 'Step 1 of 2');
       if (!editing) videoHelp('Watch how to set up');
       var chips = h('div', { class: 'afs-chips', role: 'radiogroup', 'aria-label': T('Region') }, REGIONS.map(function (r) {
@@ -193,12 +212,27 @@
       body.appendChild(nameField);
       body.appendChild(field('Street address', 'afs-addr', L.address, { placeholder: T('Optional') }));
       body.appendChild(h('p', { class: 'afs-group' }, [T('Who gets the paperwork (optional, you can add it later)')]));
-      body.appendChild(h('div', { class: 'afs-two' }, [field('HR contact', 'afs-hr', L.hrName), field('HR email', 'afs-hre', L.hrEmail, { type: 'email', inputmode: 'email' }),
-        field('Compliance contact', 'afs-co', L.coName), field('Compliance email', 'afs-coe', L.coEmail, { type: 'email', inputmode: 'email' })]));
+      body.appendChild(h('div', { class: 'afs-two' }, [field('HR contact', 'afs-hr', L.hrName), field('HR email', 'afs-hre', L.hrEmail, { type: 'email', inputmode: 'email' })]));
+      var coBox = h('div', { class: 'afs-co-list' }, []);
+      function coRow(i, c) {
+        var r = h('div', { class: 'afs-two afs-co-row' }, [field('Compliance contact', 'afs-co' + i, c && c.name), field('Compliance email', 'afs-coe' + i, c && c.email, { type: 'email', inputmode: 'email' })]);
+        if (i > 0) r.appendChild(h('button', { type: 'button', class: 'afs-co-x', title: T('Remove this contact'), 'aria-label': T('Remove this contact'), on: { click: function () {
+          var keep = readCo(); keep.splice(i, 1); coRows--; drawCo(keep);
+        } } }, ['×']));
+        return r;
+      }
+      function readCo() { var out = []; for (var i = 0; i < coRows; i++) out.push({ name: val('afs-co' + i), email: val('afs-coe' + i) }); return out; }
+      function drawCo(list) { coBox.innerHTML = ''; for (var i = 0; i < coRows; i++) coBox.appendChild(coRow(i, list[i])); }
+      drawCo(coList(L));
+      body.appendChild(coBox);
+      body.appendChild(h('div', { class: 'afs-row' }, [btn('+ Add another compliance contact', 'link', function () {
+        var keep = readCo(); coRows++; drawCo(keep); var n = document.getElementById('afs-co' + (coRows - 1)); if (n) n.focus();
+      })]));
       // a location this app already knows fills in its own blanks
       nameField.querySelector('input').addEventListener('change', function () {
         var k = known(val('afs-loc')); if (!k) return;
-        [['afs-addr', 'address'], ['afs-hr', 'hrName'], ['afs-hre', 'hrEmail'], ['afs-co', 'coName'], ['afs-coe', 'coEmail']].forEach(function (p) { var n = document.getElementById(p[0]); if (!n.value && k[p[1]]) n.value = k[p[1]]; });
+        [['afs-addr', 'address'], ['afs-hr', 'hrName'], ['afs-hre', 'hrEmail']].forEach(function (p) { var n = document.getElementById(p[0]); if (!n.value && k[p[1]]) n.value = k[p[1]]; });
+        var kc = coList(k); if (kc.length && !readCo().some(function (c) { return c.name || c.email; })) { coRows = kc.length; drawCo(kc); }
         if (!region && k.region) { region = k.region; paint(); }
       });
       body.appendChild(errLine());
@@ -206,9 +240,11 @@
         if (!region) return err('Pick a region.');
         if (!val('afs-loc')) return err('Enter the location name.', 'afs-loc');
         if (!emailOk(val('afs-hre'))) return err('Check the email address.', 'afs-hre');
-        if (!emailOk(val('afs-coe'))) return err('Check the email address.', 'afs-coe');
+        var co = readCo();
+        for (var ci = 0; ci < co.length; ci++) if (!emailOk(co[ci].email)) return err('Check the email address.', 'afs-coe' + ci);
+        co = co.filter(function (c) { return c.name || c.email; });
         var before = data.location;
-        data.location = { region: region, name: val('afs-loc'), address: val('afs-addr'), hrName: val('afs-hr'), hrEmail: val('afs-hre'), coName: val('afs-co'), coEmail: val('afs-coe') };
+        data.location = withCo({ region: region, name: val('afs-loc'), address: val('afs-addr'), hrName: val('afs-hr'), hrEmail: val('afs-hre') }, co);
         if (!save()) { data.location = before; return notSaved(); }
         changed();
         show(editing ? settingsScreen : data.trainers.length ? whoScreen : profileScreen(null));
@@ -326,7 +362,7 @@
     head('Location & trainers');
     body.appendChild(h('div', { class: 'afs-sum' }, [h('div', {}, [h('strong', {}, [L.name || '']), h('small', {}, [[T(L.region || ''), L.address].filter(Boolean).join(' · ')]),
       L.hrName || L.hrEmail ? h('small', {}, [T('HR contact') + ': ' + [L.hrName, L.hrEmail].filter(Boolean).join(', ')]) : null,
-      L.coName || L.coEmail ? h('small', {}, [T('Compliance contact') + ': ' + [L.coName, L.coEmail].filter(Boolean).join(', ')]) : null]), btn('Edit location', 'ghost', function () { show(locationScreen(true)); })]));
+      coList(L).length ? h('small', {}, [T(coList(L).length > 1 ? 'Compliance contacts' : 'Compliance contact') + ': ' + coList(L).map(function (c) { return [c.name, c.email].filter(Boolean).join(' '); }).join('; ')]) : null]), btn('Edit location', 'ghost', function () { show(locationScreen(true)); })]));
     body.appendChild(h('p', { class: 'afs-group' }, [T('Trainers on this device')]));
     body.appendChild(h('div', { class: 'afs-people flat' }, data.trainers.map(function (t) {
       return h('div', { class: 'afs-person' + (t === me ? ' me' : '') }, [h('b', {}, [t.initials]), h('span', {}, [h('strong', {}, [t.name]),
@@ -354,8 +390,10 @@
     var L = d && d.type === 'autoforce-setup' && d.location;
     if (!L || typeof L.name !== 'string' || !L.name.trim() || REGIONS.indexOf(L.region) < 0) return null;
     var out = { region: L.region };
-    ['name', 'address', 'hrName', 'hrEmail', 'coName', 'coEmail'].forEach(function (k) { out[k] = typeof L[k] === 'string' ? L[k].trim().slice(0, 160) : ''; });
-    return emailOk(out.hrEmail) && emailOk(out.coEmail) ? out : null;
+    ['name', 'address', 'hrName', 'hrEmail'].forEach(function (k) { out[k] = typeof L[k] === 'string' ? L[k].trim().slice(0, 160) : ''; });
+    var co = coList(L).slice(0, 20).map(function (c) { return { name: c.name.trim().slice(0, 160), email: c.email.trim().slice(0, 160) }; });
+    if (!emailOk(out.hrEmail) || !co.every(function (c) { return emailOk(c.email); })) return null;
+    return withCo(out, co);
   }
   function loadFile() {
     var inp = h('input', { type: 'file', accept: '.json,application/json' }, []), back = screen;
@@ -377,6 +415,7 @@
     var L = data.location; if (!L) return null;
     var k = known(L.name), out = Object.assign({}, L);
     if (k) Object.keys(k).forEach(function (f) { if (!out[f]) out[f] = k[f]; });
+    if (Array.isArray(out.compliance) && !out.compliance.length) delete out.compliance;   // let a known location's contacts show
     out.known = !!k;
     return out;
   }
@@ -428,7 +467,7 @@
       '.afs-chip[aria-checked=true]{background:var(--n);border-color:var(--n);color:#fff;box-shadow:inset 0 -5px 0 var(--r)}' +
       '.afs-watch{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;margin:0 0 16px;padding:6px 12px 6px 8px;border:0;border-radius:8px;background:var(--f);color:var(--i);font:inherit;font-weight:700;text-align:left;cursor:pointer}.afs-watch i{flex:none;width:38px;height:38px;border-radius:50%;background:var(--r);position:relative}.afs-watch i:before{content:"";position:absolute;left:15px;top:11px;border-left:13px solid #fff;border-top:8px solid transparent;border-bottom:8px solid transparent}.afs-watch[aria-expanded=true]{margin-bottom:8px}.afs-watch[aria-expanded=true] i:before{left:12px;top:12px;width:14px;height:14px;border:0;background:#fff;border-radius:2px}.afs-video video{display:block;width:100%;max-height:66vh;aspect-ratio:9/16;object-fit:contain;background:#000;border-radius:8px;margin-bottom:14px}.afs-video .afs-err:empty{display:none}' +
       '.afs-group{margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--l);color:var(--m);font-size:14px;font-weight:600}' +
-      '.afs-two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:420px){.afs-two{grid-template-columns:1fr}}' +
+      '.afs-two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.afs-co-row{position:relative}.afs-co-row+.afs-co-row{border-top:1px dashed var(--l);padding-top:12px}.afs-co-x{position:absolute;top:4px;right:0;width:28px;height:28px;border-radius:50%;border:0;background:var(--m);color:#fff;font-size:18px;line-height:1;cursor:pointer}@media(max-width:420px){.afs-two{grid-template-columns:1fr}}' +
       '.afs-err{min-height:22px;margin:4px 0 8px;color:var(--r);font-weight:700;font-size:15px}' +
       '.afs-row{display:flex;gap:10px;margin-top:4px}.afs-row.center{justify-content:center;flex-wrap:wrap}.afs-row .main{flex:2}.afs-row .ghost{flex:1}' +
       '.afs-btn{min-height:50px;border-radius:8px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer;border:1.5px solid transparent}.afs-btn.main{background:var(--r);color:#fff;font-size:17px}.afs-btn.main:active{background:#a51523}' +
