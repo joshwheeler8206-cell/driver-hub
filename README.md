@@ -5,7 +5,7 @@ One app for the whole driver lifecycle. The Hub brings **Quarterly Review**, **P
 
 ## Demo video
 
-3:17 walkthrough built from real screen captures — home dashboard, training gates, 62-item check-off, signatures, PDFs, backup, and route notes.
+4:44 walkthrough built from real app screens with made-up sample data: first-run location setup, trainer sign-in, alerts, fleet and truck inspections, the gated new-hire process, signatures, PDFs, backup, and English or Spanish.
 
 https://github.com/joshwheeler8206-cell/driver-hub/releases/download/demo-video/DriverHub-Demo-Final-Christopher.mp4
 

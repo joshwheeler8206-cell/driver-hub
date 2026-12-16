@@ -4,43 +4,47 @@
   "start": 0
  },
  {
-  "title": "Primeros pasos",
+  "title": "Configurar e iniciar sesi\u00f3n",
   "start": 13.1
  },
  {
+  "title": "Primeros pasos",
+  "start": 77.6
+ },
+ {
   "title": "Inicio y alertas",
-  "start": 60.4
+  "start": 125.0
  },
  {
   "title": "Agregar un conductor",
-  "start": 89.7
+  "start": 154.3
  },
  {
   "title": "Formaci\u00f3n de nuevos empleados",
-  "start": 126.9
+  "start": 191.4
  },
  {
   "title": "Manejo PACE",
-  "start": 245.1
+  "start": 309.7
  },
  {
   "title": "Revisi\u00f3n trimestral",
-  "start": 306.0
+  "start": 370.6
  },
  {
   "title": "Certificaciones",
-  "start": 337.3
+  "start": 401.9
  },
  {
   "title": "Flota y recorrido",
-  "start": 362.8
+  "start": 427.4
  },
  {
   "title": "Rutas",
-  "start": 439.3
+  "start": 503.9
  },
  {
   "title": "Respaldo y dispositivos",
-  "start": 459.3
+  "start": 523.8
  }
 ]

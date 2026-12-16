@@ -41,6 +41,8 @@
     'Initials must be 2–3 letters.': 'Las iniciales deben tener 2–3 letras.', 'That name is already registered. Go back and tap it.': 'Ese nombre ya está registrado. Vuelve y tócalo.',
     'Check the email address.': 'Revisa el correo electrónico.', 'That is not a setup file.': 'Ese no es un archivo de configuración.',
     'This device could not save the setup. Free up storage, or turn off private browsing, and try again.': 'Este dispositivo no pudo guardar la configuración. Libera espacio o desactiva la navegación privada e intenta otra vez.',
+    'Watch how to set up': 'Mira cómo configurarlo', 'Watch how to sign in': 'Mira cómo iniciar sesión', 'Hide the video': 'Ocultar el video',
+    'The video needs an internet connection. You can finish setup without it.': 'El video necesita conexión a internet. Puedes terminar la configuración sin él.',
     'Demo: the PIN is 1234': 'Demo: el PIN es 1234', 'Delete last number': 'Borrar último número', 'Switch language': 'Cambiar idioma'
   };
 
@@ -112,7 +114,7 @@
       gate = h('div', { id: 'afSetup', class: 'afs', translate: 'no', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'afs-title' }, [
         h('div', { class: 'afs-road', 'aria-hidden': 'true' }),
         h('div', { class: 'afs-top' }, [logo, h('div', { class: 'afs-app' }, [cfg.app || '']),
-          cfg.setLang ? h('button', { type: 'button', class: 'afs-lang', on: { click: function () { cfg.setLang(lang() === 'es' ? 'en' : 'es'); show(screen); } } }, []) : null]),
+          cfg.setLang ? h('button', { type: 'button', class: 'afs-lang', on: { click: function () { var keep = typed(); cfg.setLang(lang() === 'es' ? 'en' : 'es'); show(screen); retype(keep); } } }, []) : null]),
         body]);
       [].forEach.call(document.body.children, function (c) { if (!/^(SCRIPT|STYLE)$/.test(c.tagName) && !c.inert) { c.inert = true; c.__afs = true; } });
       document.body.appendChild(gate);
@@ -140,6 +142,39 @@
     body.appendChild(h('h1', { id: 'afs-title', tabindex: '-1' }, [T(title)]));
     if (sub) body.appendChild(h('p', { class: 'afs-sub' }, [T(sub)]));
   }
+  // what was typed so far, so switching language in the middle of a form loses nothing
+  function typed() {
+    var chip = body.querySelector('.afs-chip[aria-checked=true]');
+    return { f: [].map.call(body.querySelectorAll('input[id],select[id]'), function (n) { return [n.id, n.value]; }), r: chip && chip.getAttribute('data-region') };
+  }
+  function retype(k) {
+    k.f.forEach(function (p) { var n = document.getElementById(p[0]); if (n) n.value = p[1]; });
+    var c = k.r && body.querySelector('.afs-chip[data-region="' + k.r + '"]'); if (c) c.click();
+  }
+
+  // The app's How-To video, right on the setup page, starting at its setup chapter.
+  // It opens in place so nothing typed below it is lost, and loads only when tapped.
+  function videoHelp(label) {
+    if (!cfg.video) return;
+    var box = h('div', { class: 'afs-video' }, []), open = null, tag = h('span', {}, [T(label)]);
+    var b = h('button', { type: 'button', class: 'afs-watch', 'aria-expanded': 'false', on: { click: function () {
+      if (open) { open.pause(); box.innerHTML = ''; open = null; } else {
+        var v = cfg.video(), note = h('p', { class: 'afs-err', role: 'alert' }, []);
+        var vid = open = h('video', { controls: true, playsinline: true, preload: 'metadata', poster: v.poster }, [h('source', { src: v.src, type: 'video/mp4' }, []), h('track', { kind: 'captions', src: v.captions, srclang: lang(), label: lang() === 'es' ? 'Español' : 'English', default: true }, [])]);
+        vid.addEventListener('error', function () { note.textContent = T('The video needs an internet connection. You can finish setup without it.'); }, true);
+        box.appendChild(vid); box.appendChild(note);
+        var play = function () { var p = vid.play(); if (p && p.catch) p.catch(function () {}); };
+        play();   // inside the tap itself, or iPhones refuse to start it
+        var go = function (at) { if (open !== vid) return; try { vid.currentTime = at; } catch (e) {} play(); };
+        fetch(v.chapters).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }).then(function (list) {
+          var at = list[v.chapter] ? list[v.chapter].start + 0.5 : 0;
+          if (vid.readyState >= 1) go(at); else vid.addEventListener('loadedmetadata', function () { go(at); }, { once: true });
+        });
+      }
+      b.setAttribute('aria-expanded', String(!!open)); tag.textContent = T(open ? 'Hide the video' : label);
+    } } }, [h('i', { 'aria-hidden': 'true' }, []), tag]);
+    body.appendChild(b); body.appendChild(box);
+  }
   function errLine() { return h('p', { id: 'afs-err', class: 'afs-err', role: 'alert' }, []); }
   function notSaved() { return err('This device could not save the setup. Free up storage, or turn off private browsing, and try again.'); }
 
@@ -148,6 +183,7 @@
     return function () {
       var L = editing ? location_() || {} : data.location || {}, region = L.region || '';
       head('Set up this location', editing ? '' : 'One time on this device. It fills in the forms for everyone who uses it.', editing ? '' : 'Step 1 of 2');
+      if (!editing) videoHelp('Watch how to set up');
       var chips = h('div', { class: 'afs-chips', role: 'radiogroup', 'aria-label': T('Region') }, REGIONS.map(function (r) {
         return h('button', { type: 'button', class: 'afs-chip', role: 'radio', 'data-region': r, 'aria-checked': String(r === region), on: { click: function () { region = r; err(''); paint(); } } }, [T(r)]);
       }));
@@ -185,6 +221,7 @@
     return function () {
       var first = !data.trainers.length;
       head(t ? 'Edit your profile' : 'Create your profile', 'Your name and initials fill in on every form you start.', first ? 'Step 2 of 2' : '');
+      if (!t) videoHelp('Watch how to set up');
       var nm = field('Full name', 'afs-name', t && t.name, { autocapitalize: 'words' }), ini = field('Initials (2–3 letters)', 'afs-ini', t && t.initials, { maxlength: '3', autocapitalize: 'characters', class: 'afs-ini' });
       var typed = !!t;
       ini.querySelector('input').addEventListener('input', function (e) { typed = !!e.target.value; e.target.value = e.target.value.toUpperCase(); });
@@ -244,6 +281,7 @@
     var L = data.location || {};
     head('Who is using this device?', 'Tap your name.');
     body.insertBefore(h('p', { class: 'afs-step' }, [(L.name || '') + (L.region ? ' · ' + T(L.region) : '')]), body.firstChild);
+    videoHelp('Watch how to sign in');
     var last = data.lastId;
     var list = data.trainers.slice().sort(function (a, b) { return (b.id === last) - (a.id === last) || a.name.localeCompare(b.name); });
     body.appendChild(h('div', { class: 'afs-people' }, list.map(function (t) {
@@ -388,6 +426,7 @@
       '.afs button:focus-visible{outline:3px solid #3a4ed6;outline-offset:2px}' +
       '.afs-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.afs-chip{min-height:52px;border:1.5px solid var(--l);border-radius:8px;background:var(--p);color:var(--i);font:inherit;font-weight:700;cursor:pointer}' +
       '.afs-chip[aria-checked=true]{background:var(--n);border-color:var(--n);color:#fff;box-shadow:inset 0 -5px 0 var(--r)}' +
+      '.afs-watch{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;margin:0 0 16px;padding:6px 12px 6px 8px;border:0;border-radius:8px;background:var(--f);color:var(--i);font:inherit;font-weight:700;text-align:left;cursor:pointer}.afs-watch i{flex:none;width:38px;height:38px;border-radius:50%;background:var(--r);position:relative}.afs-watch i:before{content:"";position:absolute;left:15px;top:11px;border-left:13px solid #fff;border-top:8px solid transparent;border-bottom:8px solid transparent}.afs-watch[aria-expanded=true]{margin-bottom:8px}.afs-watch[aria-expanded=true] i:before{left:12px;top:12px;width:14px;height:14px;border:0;background:#fff;border-radius:2px}.afs-video video{display:block;width:100%;max-height:66vh;aspect-ratio:9/16;object-fit:contain;background:#000;border-radius:8px;margin-bottom:14px}.afs-video .afs-err:empty{display:none}' +
       '.afs-group{margin:20px 0 10px;padding-top:16px;border-top:1px solid var(--l);color:var(--m);font-size:14px;font-weight:600}' +
       '.afs-two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:420px){.afs-two{grid-template-columns:1fr}}' +
       '.afs-err{min-height:22px;margin:4px 0 8px;color:var(--r);font-weight:700;font-size:15px}' +

@@ -574,6 +574,8 @@ function startSetup() {
     roles: ['Driver Trainer', 'Operations Leader', 'DOT Compliance Support', 'Navigator', 'Human Resources'],
     lang: () => (window.HubLang ? window.HubLang.get() : 'en'),
     setLang: (l) => { if (window.HubLang) window.HubLang.set(l); },
+    // chapter 1 of the How-To video = "Set up & sign in"
+    video: () => ({ src: helpFile('', 'mp4'), captions: helpFile('', 'vtt'), poster: helpFile('-poster', 'jpg'), chapters: helpFile('-chapters', 'json'), chapter: 1 }),
     onChange: () => {
       if (state.tab === 'home' && !homeSubview) renderHome();
       // afreport.js reads the compliance address once, at load
