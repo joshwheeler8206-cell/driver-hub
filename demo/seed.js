@@ -2411,6 +2411,11 @@ var __SEED_DBS__ = {
 ]
 }
 };
+(function(){try{var f=/[?&]setup=1/.test(location.search);
+if(f){localStorage.removeItem('af_setup_demo_v1');sessionStorage.removeItem('af_session_demo_v1');return;}
+var t=new Date(),d=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
+localStorage.setItem('af_setup_demo_v1',JSON.stringify({v:1,lastId:'demo1',location:{region:'Central',name:'OKC North',address:'',hrName:'',hrEmail:'',coName:'',coEmail:''},trainers:[{id:'demo1',name:'B. Tran',initials:'BT',role:'Driver Trainer',demoPin:'1234'},{id:'demo2',name:'S. Nakamura',initials:'SN',role:'Driver Trainer',demoPin:'1234'}]}));
+sessionStorage.setItem('af_session_demo_v1',JSON.stringify({id:'demo1',day:d}));}catch(e){}})();
 
 function __seedPut__(dbName, key, value) {
   return new Promise(function (res, rej) {

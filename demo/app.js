@@ -535,6 +535,54 @@ function nextAnniversary(hireDate, fromISO) {
   return { date: ann, years: year - h.getFullYear() };
 }
 
+/* ============================== Location + trainer (setup.js) ============================== */
+// Who is signed in on this device and where it is. Both stay blank when setup.js is missing.
+function me() { return (window.AFSetup && AFSetup.current()) || { name: '', initials: '', role: '' }; }
+function here() { return (window.AFSetup && AFSetup.location()) || { name: '', region: '', hrName: '', coName: '', coEmail: '' }; }
+
+// "Central region" contacts, plus this location's own compliance contact when it has one.
+function complianceContacts(region) {
+  const list = (REGION_CONTACTS[region] || []).slice();
+  const h = here();
+  if (h.coName && h.region === region && !list.some((n) => n.toLowerCase() === h.coName.toLowerCase())) list.unshift(h.coName);
+  return list.join(', ');
+}
+
+function signedInCard() {
+  const m = me(), h = here();
+  if (!m.name) return null;
+  return el('div', { class: 'me-card' }, [
+    el('b', { class: 'me-init', translate: 'no' }, [m.initials]),
+    el('div', { class: 'me-text' }, [
+      el('strong', { translate: 'no' }, [m.name]),
+      el('span', { translate: 'no' }, [h.name]),
+      el('span', {}, [h.region + ' region']),
+    ]),
+    el('div', { class: 'me-actions' }, [
+      el('button', { class: 'btn small', onclick: () => AFSetup.switchTrainer() }, ['Switch trainer']),
+      el('button', { class: 'btn small', onclick: () => AFSetup.settings() }, ['Location']),
+    ]),
+  ]);
+}
+
+function startSetup() {
+  if (!window.AFSetup) return;
+  const bootEmail = here().coEmail || '';
+  AFSetup.start({
+    app: 'Driver Hub',
+    logo: 'icons/logo-tile.png',
+    roles: ['Driver Trainer', 'Operations Leader', 'DOT Compliance Support', 'Navigator', 'Human Resources'],
+    lang: () => (window.HubLang ? window.HubLang.get() : 'en'),
+    setLang: (l) => { if (window.HubLang) window.HubLang.set(l); },
+    onChange: () => {
+      if (state.tab === 'home' && !homeSubview) renderHome();
+      // afreport.js reads the compliance address once, at load
+      window.AF_COMPLIANCE_EMAIL = here().coEmail || '';
+      if (me().name && window.AF_COMPLIANCE_EMAIL !== bootEmail && !AFSetup.isDemo && !state.review.current && !state.pace.current) location.reload();
+    },
+  });
+}
+
 /* ============================== Router ============================== */
 
 const state = {
@@ -691,6 +739,8 @@ function renderHome() {
 
   const latestRoute = routes.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
 
+  const mine = signedInCard();
+  if (mine) view.appendChild(mine);
   if (!evals.length && !trainees.length && !drivers.length && !fleet.length) {
     view.appendChild(el('div', { class: 'empty' }, [
       el('div', { class: 'big' }, ['🚚']),
@@ -917,7 +967,7 @@ function renderRosterView() {
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['License #']), el('input', { id: 'rosLicense', placeholder: 'e.g. DRV-1024' })]),
     dateField('Driver License Expiration', 'rosLicenseExp', ''),
     dateField('Med Card Expiration', 'rosMedCardExp', ''),
-    el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Warehouse / Location']), el('input', { id: 'rosWarehouse', placeholder: 'e.g. OKC North' })]),
+    el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Warehouse / Location']), el('input', { id: 'rosWarehouse', value: here().name, placeholder: 'e.g. OKC North' })]),
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Driver Phone #']), el('input', { id: 'rosPhone', placeholder: 'e.g. (555) 123-4567', type: 'tel' })]),
     dateField('Hire Date', 'rosHire', ''),
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Trainer']), el('input', { id: 'rosTrainer', placeholder: 'e.g. J. Kowalski' })]),
@@ -1653,7 +1703,7 @@ function fleetLookup() {
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Plate #']), el('input', { id: 'fleetPlate', placeholder: 'e.g. IA ABC123' })]),
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Year / Make / Model']), el('input', { id: 'fleetMake', placeholder: 'e.g. 2021 Freightliner M2' })]),
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['VIN']), el('input', { id: 'fleetVin', placeholder: '17 characters' })]),
-    el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Warehouse / Location']), el('input', { id: 'fleetWarehouse', placeholder: 'e.g. West Branch' })]),
+    el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Warehouse / Location']), el('input', { id: 'fleetWarehouse', value: here().name, placeholder: 'e.g. West Branch' })]),
     ...FLEET_ITEMS.map((it) => dateField(it.input, 'fleet_' + it.prop, '')),
     el('div', { class: 'field' }, [el('span', { class: 'field-label' }, ['Service Due at Mileage (optional)']), el('input', { id: 'fleetServiceMiles', placeholder: 'e.g. 125,000', inputmode: 'numeric' })]),
     el('div', { class: 'actions' }, [el('button', { class: 'btn primary big', onclick: () => addFleetUnit() }, ['+ Add Unit ' + unit])]),
@@ -1928,7 +1978,7 @@ function fleetApplySpeech(text) {
   let u = p.unit ? fleetFind(p.unit) : fleetWalkUnit;
   let created = false;
   if (p.unit && !u) {
-    u = { id: uid(), unit: p.unit, plate: '', make: '', vin: '', warehouse: '', notes: '', createdAt: new Date().toISOString() };
+    u = { id: uid(), unit: p.unit, plate: '', make: '', vin: '', warehouse: here().name, notes: '', createdAt: new Date().toISOString() };
     for (const it of FLEET_ITEMS) u[it.prop] = '';
     fleet.push(u);
     created = true;
@@ -2020,7 +2070,7 @@ function fleetWalkOpenUnit(raw) {
   let u = fleetFind(unit);
   if (!u) {
     if (!confirm('Unit ' + unit + ' isn\'t on the fleet roster yet. Add it?')) return;
-    u = { id: uid(), unit, plate: '', make: '', vin: '', warehouse: '', notes: '', createdAt: new Date().toISOString() };
+    u = { id: uid(), unit, plate: '', make: '', vin: '', warehouse: here().name, notes: '', createdAt: new Date().toISOString() };
     for (const it of FLEET_ITEMS) u[it.prop] = '';
     fleet.push(u);
     fleetSave();
@@ -3018,12 +3068,12 @@ function newEval() {
     createdAt: new Date().toISOString(),
     driverName: '',
     driverId: '',
-    warehouse: '',
+    warehouse: here().name,
     hireDate: '',
     licenseExp: '',
     medCardExp: '',
     evalDate: todayISO(),
-    assessor: '',
+    assessor: me().name,
     areas,
     overallNotes: '',
     driverSig: null,
@@ -3087,7 +3137,7 @@ function renderReviewFormInto(view) {
 
   form.appendChild(el('section', { class: 'card' }, [
     el('h2', { class: 'card-title' }, ['Driver Information']),
-    rosterField('Driver Name', 'driverName', current.driverName, { driverId: 'license', warehouse: 'warehouse', assessor: 'trainer', hireDate: 'hireDate', licenseExp: 'licenseExp', medCardExp: 'medCardExp' }, { required: true }),
+    rosterField('Driver Name', 'driverName', current.driverName, { driverId: 'license', warehouse: 'warehouse', ...(me().name ? {} : { assessor: 'trainer' }), hireDate: 'hireDate', licenseExp: 'licenseExp', medCardExp: 'medCardExp' }, { required: true }),
     field('Driver ID# / Lic.#', 'driverId', 'text', current.driverId),
     field('Warehouse / Location', 'warehouse', 'text', current.warehouse),
     dateField('Hire Date', 'hireDate', current.hireDate),
@@ -3948,7 +3998,7 @@ const ROAD_MILES = ['Ride-along 1', 'Ride-along 2', 'Ride-along 3', 'Ride-along 
 function ensureProcess(tr) {
   if (!tr.process || typeof tr.process !== 'object') tr.process = {};
   if (!tr.process.region || REGIONS.indexOf(tr.process.region) === -1) {
-    tr.process.region = (typeof localStorage !== 'undefined' && localStorage.getItem('trainRegion')) || 'Central';
+    tr.process.region = here().region || (typeof localStorage !== 'undefined' && localStorage.getItem('trainRegion')) || 'Central';
   }
   if (!tr.process.phases || typeof tr.process.phases !== 'object') tr.process.phases = {};
   for (const ph of TRAIN_PHASES) {
@@ -4037,7 +4087,7 @@ function toggleProcessItem(tr, key, label) {
   if (key !== 'p1' && !prevPhasesDone(tr, key)) { toast('Complete the previous phase first.'); return; }
   const s = procItem(tr, key, label);
   if (s.d) { s.d = ''; s.i = ''; }
-  else { s.d = todayISO(); s.i = tr.trainer || ''; }
+  else { s.d = todayISO(); s.i = me().name || tr.trainer || ''; }
   saveCo(tr);
   const phDone = phaseItemsDone(tr, key);
   renderTraineeDetail();
@@ -4048,7 +4098,7 @@ function phaseMark(tr, key) {
   ensureProcess(tr);
   const i = TRAIN_PHASES.findIndex((p) => p.key === key);
   if (i > 0 && !prevPhasesDone(tr, key)) { toast('Complete the "Day 1–2 · Driver File & LMS" phase first.'); return; }
-  let trainer = (tr.trainer || '').toUpperCase();
+  let trainer = (me().name || tr.trainer || '').toUpperCase();
   if (!trainer) {
     const v = prompt('Trainer initials for this phase?', '');
     if (v === null) return;
@@ -4125,7 +4175,7 @@ function renderProcessCard(tr) {
     ]));
   });
 
-  const contacts = (REGION_CONTACTS[tr.process.region] || []).join(', ');
+  const contacts = complianceContacts(tr.process.region);
   card.appendChild(el('div', { class: 'pr-contacts' }, [
     el('div', { class: 'topic-name' }, ['Send check-off + PACE evaluation form to ' + tr.process.region + ' region: ' + contacts]),
     el('div', { class: 'topic-meta' }, ['Compliance evaluates, initials/dates the compliance items, then signs the LAST signature to release the driver.']),
@@ -4226,9 +4276,9 @@ function addTrainee() {
   view.innerHTML = '';
   view.appendChild(el('div', { class: 'card' }, [
     el('h2', {}, ['New Trainee']),
-    rosterField('Trainee name', 'newName', '', { newTrainer: 'trainer', newHire: 'hireDate' }, { placeholder: 'Full name' }),
+    rosterField('Trainee name', 'newName', '', { ...(me().name ? {} : { newTrainer: 'trainer' }), newHire: 'hireDate' }, { placeholder: 'Full name' }),
     dateField('Hire date', 'newHire', ''),
-    el('div', { class: 'field' }, [el('label', { class: 'field-label' }, ['Trainer']), el('input', { id: 'newTrainer', placeholder: 'Your name', autocomplete: 'off' })]),
+    el('div', { class: 'field' }, [el('label', { class: 'field-label' }, ['Trainer']), el('input', { id: 'newTrainer', value: me().name, placeholder: 'Your name', autocomplete: 'off' })]),
     el('div', { class: 'btn-row' }, [
       el('button', { class: 'btn primary', onclick: () => saveNewTrainee() }, ['Add Trainee']),
       el('button', { class: 'btn', onclick: () => renderTrainingView('trainees') }, ['Cancel']),
@@ -4415,7 +4465,7 @@ function completeCoGroup(tr, g) {
   // trainer, so it keeps its own initials (the trainer's are reused everywhere else).
   let initials;
   if (g.initialsLabel) {
-    initials = ((tr.coInitialsExtra || {})[g.initialsLabel] || '').toUpperCase();
+    initials = ((me().role === 'DOT Compliance Support' && me().initials) || (tr.coInitialsExtra || {})[g.initialsLabel] || '').toUpperCase();
     if (!initials) {
       const v = prompt(g.initialsLabel + ' initials for this group?', '');
       if (v === null) return;
@@ -4426,7 +4476,7 @@ function completeCoGroup(tr, g) {
       tr.coInitialsExtra[g.initialsLabel] = initials;
     }
   } else {
-    initials = (tr.coInitials || '').toUpperCase();
+    initials = (me().initials || tr.coInitials || '').toUpperCase();
     if (!initials) {
       const v = prompt('Trainer initials for this group?', '');
       if (v === null) return;
@@ -4856,7 +4906,7 @@ function processPrintBlock(tr) {
   ensureProcess(tr);
   const p1ok = phaseItemsDone(tr, 'p1');
   const ok = phaseItemsDone(tr, 'p4');
-  const contacts = (REGION_CONTACTS[tr.process.region] || []).join(', ');
+  const contacts = complianceContacts(tr.process.region);
   const phases = TRAIN_PHASES.map((ph, idx) => {
     const rows = ph.items.map((it) => {
       const a = autoItemPass(tr, ph, it);
@@ -5599,7 +5649,7 @@ function newPaceEval() {
     driver: '',
     exp: '',
     lic: '',
-    evaluator: '',
+    evaluator: me().name,
     date: todayISO(),
     sections,
     overallNotes: '',
@@ -6275,7 +6325,7 @@ function registerSW() {
     /* SW disabled in demo */
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       const a = document.activeElement;
-      const busy = state.review.current || state.pace.current || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      const busy = document.getElementById('afSetup') || state.review.current || state.pace.current || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       if (updating && !busy) location.reload();   // otherwise the new version shows next time the app opens
     });
   }
@@ -6288,7 +6338,7 @@ window.addEventListener('beforeunload', () => {
     persist(EVALS_DB, EVALS_KEY, evals);
   }
   const p = state.pace.current;
-  if (p && p.evaluator && paceEvals.findIndex((r) => r.id === p.id) === -1) {
+  if (p && p.driver && paceEvals.findIndex((r) => r.id === p.id) === -1) {
     paceEvals.push(JSON.parse(JSON.stringify({ ...p, _sigEvaluator: undefined, _sigEmployee: undefined })));
     persist(PACE_DB, PACE_KEY, paceEvals);
   }
@@ -6297,6 +6347,7 @@ window.addEventListener('beforeunload', () => {
 initStorage().then(() => {
   initHeaderUI();
   renderHome();
+  startSetup();
   registerSW();
 });
 
@@ -6460,7 +6511,7 @@ function afTrainSpec(tr) {
   if (so.date) footnotes.push('Check-Off / Sign-Off Date: ' + so.date);
   const region = (tr.process || {}).region;
   if (region && typeof REGION_CONTACTS !== 'undefined' && REGION_CONTACTS[region]) {
-    footnotes.push('Region ' + region + ' contacts: ' + REGION_CONTACTS[region].join(', '));
+    footnotes.push('Region ' + region + ' contacts: ' + complianceContacts(region));
   }
   footnotes.push('The driver file must be complete and signed off before the driver goes on the road alone.');
   const coPending = CHECKOFF_TOTAL - coCount(tr);

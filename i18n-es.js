@@ -98,6 +98,7 @@ window.HUB_ES = {
     'Termina "Día 1–2 · Expediente del conductor y LMS" (módulos LMS, expediente DQ, prueba de manejo) antes de más formación en carretera.',
   'released, but the sign-off file is no longer complete': 'autorizado, pero el expediente de firmas ya no está completo',
   '⚠️ NOT SAVED — this device could not store your last change. Tap Backup All on Home now, then close and reopen the app.': '⚠️ NO SE GUARDÓ — este dispositivo no pudo guardar tu último cambio. Toca Respaldar todo en Inicio ahora, luego cierra y vuelve a abrir la app.',
+  'Switch trainer': 'Cambiar de entrenador', 'Location': 'Ubicación', 'Central region': 'Región Central', 'West region': 'Región Oeste', 'East region': 'Región Este',
   'released WITHOUT a complete driver file': 'autorizado SIN un expediente completo',
   'Fix the Day 1–2 file (LMS / DQ file / road test) before they drive.': 'Corrige el expediente del Día 1–2 (LMS / expediente DQ / prueba de manejo) antes de que maneje.',
 
