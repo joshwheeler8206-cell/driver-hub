@@ -1,10 +1,12 @@
-const CACHE = 'driver-hub-v69';
+const CACHE = 'driver-hub-v70';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './afreport.js',
+  './i18n-es.js',
+  './i18n.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

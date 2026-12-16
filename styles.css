@@ -107,6 +107,34 @@ html, body {
 :root[data-theme='dark'] .theme-toggle .icon-moon { display: none; }
 :root[data-theme='dark'] .theme-toggle .icon-sun { display: block; }
 
+/* English / Español toggle */
+.lang-toggle {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.18);
+  background: rgba(255,255,255,.09);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.lang-toggle:active { background: rgba(255,255,255,.18); }
+.lang-short { display: none; }
+@media (max-width: 480px) {
+  /* make room on phones: short label, and the Online badge shrinks to its dot */
+  .lang-toggle { padding: 0; }
+  .lang-full { display: none; }
+  .lang-short { display: inline; }
+  .header-actions { gap: 6px; }
+  .net-badge:not(.net-off) { padding: 5px; }
+  .net-badge:not(.net-off) .net-label { display: none; }
+}
+
 /* ---------- Main / view ---------- */
 .view {
   flex: 1;

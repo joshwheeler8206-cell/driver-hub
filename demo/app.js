@@ -11,6 +11,8 @@
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
+  // a bare string child is one text node (iterating it would add one node per letter, which the Español toggle can't translate)
+  if (typeof children === 'string' || typeof children === 'number') children = [children];
   for (const [k, v] of Object.entries(attrs)) {
     if (k === 'class') node.className = v;
     else if (k === 'dataset') Object.assign(node.dataset, v);
@@ -778,6 +780,20 @@ function helpMedia(file) {
   const inDemo = typeof location !== 'undefined' && /\/demo\/[^/]*$/.test(location.pathname);
   return (inDemo ? '../media/' : 'media/') + file;
 }
+// Español on -> the Spanish video (Spanish voice, captions, chapters and app screens).
+function helpLang() {
+  return typeof window !== 'undefined' && window.HubLang && window.HubLang.get() === 'es' ? 'es' : 'en';
+}
+function helpFile(name, ext) {
+  return helpMedia('driver-hub-howto' + (helpLang() === 'es' ? '-es' : '') + name + '.' + ext);
+}
+// Re-open the How-To screen in the new language when the toggle is pressed while it's showing.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (homeSubview === 'help' && t && t.closest && t.closest('#langToggle')) setTimeout(() => { if (homeSubview === 'help') renderHelpView(); }, 0);
+  });
+}
 
 function fmtClock(sec) {
   sec = Math.max(0, Math.round(sec || 0));
@@ -794,10 +810,11 @@ function renderHelpView() {
   ]));
   const video = el('video', {
     class: 'help-video', controls: true, playsinline: true, preload: 'metadata',
-    poster: helpMedia('driver-hub-howto-poster.jpg'),
+    poster: helpFile('-poster', 'jpg'),
   });
-  video.appendChild(el('source', { src: helpMedia('driver-hub-howto.mp4'), type: 'video/mp4' }));
-  video.appendChild(el('track', { kind: 'captions', src: helpMedia('driver-hub-howto.vtt'), srclang: 'en', label: 'English', default: true }));
+  const es = helpLang() === 'es';
+  video.appendChild(el('source', { src: helpFile('', 'mp4'), type: 'video/mp4' }));
+  video.appendChild(el('track', { kind: 'captions', src: helpFile('', 'vtt'), srclang: es ? 'es' : 'en', label: es ? 'Español' : 'English', default: true }));
   const status = el('p', { class: 'sub help-status' }, ['']);
   video.addEventListener('error', () => {
     status.textContent = navigator.onLine === false
@@ -812,7 +829,7 @@ function renderHelpView() {
     status,
   ]));
   view.appendChild(el('div', { class: 'card' }, [el('h2', { class: 'card-title' }, ['Chapters']), chapters]));
-  fetch(helpMedia('driver-hub-howto-chapters.json')).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((list) => {
+  fetch(helpFile('-chapters', 'json')).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((list) => {
     chapters.innerHTML = '';
     list.forEach((c, i) => {
       chapters.appendChild(el('button', {
@@ -824,7 +841,7 @@ function renderHelpView() {
         },
       }, [
         el('span', { class: 'hc-num' }, [String(i)]),
-        el('span', { class: 'hc-title' }, [c.title]),
+        el('span', { class: 'hc-title', translate: es ? 'no' : null }, [c.title]),
         el('span', { class: 'hc-time' }, [fmtClock(c.start)]),
       ]));
     });
