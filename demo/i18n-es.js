@@ -3,6 +3,7 @@
    change it here too, otherwise that line simply shows in English.
    Product names and codes (PACE, SAT, NI, DOT, DQ, LMS, Samsara, Elite Extra, G.O.A.L.) stay as they are. */
 window.HUB_ES = {
+  '📧 Email walk-arounds': '📧 Enviar revisiones por correo', '📧 Done? Email walk-arounds': '📧 ¿Terminó? Enviar revisiones por correo',
   /* ---------- header, tabs, common buttons ---------- */
   'Reviews': 'Revisiones', 'Training': 'Formación', 'Certs': 'Certif.', 'Routes': 'Rutas',
   'Home': 'Inicio', 'Review': 'Revisión', 'Online': 'En línea', 'Offline': 'Sin conexión',

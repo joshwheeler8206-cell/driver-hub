@@ -1584,7 +1584,71 @@ function openWinterRestock() {
 }
 
 
-function fleetSave() { persist(FLEET_DB, FLEET_KEY, fleet); }
+function fleetSave() { persist(FLEET_DB, FLEET_KEY, fleet); fleetStamp(); }
+
+/* ---------- Walk-around update file for the Fleet Board ----------
+   "Email walk-arounds" makes a small file with just the trucks (no drivers, no reviews).
+   The Fleet Board loads it and keeps the newest change for each field, so every file is
+   complete and a missed or repeated email does no harm. Nothing is sent by the app itself. */
+const FLEET_SYNC_FIELDS = ['lastInspection', 'regExp', 'insExp', 'ucrExp', 'hazmatExp', 'serviceDue', 'serviceMiles', 'plate', 'vin', 'make', 'year', 'warehouse', 'notes'];
+// the /demo/ copy shares this site's storage, so its sample trucks get their own key
+const FLEET_STAMPS_KEY = (typeof location !== 'undefined' && /\/demo\//.test(location.pathname || '')) ? 'fleetStamps_demo' : 'fleetStamps_v1', FLEET_MAILTO_KEY = 'fleetUpdateTo_v1';
+
+// Remember when each field last changed. Runs on every save and before a file is made.
+function fleetStamp() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(FLEET_STAMPS_KEY)) || {}; } catch (e) {}
+  for (const u of fleet) {
+    const k = fleetKey(u.unit); if (!k) continue;
+    const at = [u.updatedAt, u.walkedAt, u.createdAt].filter(Boolean).sort().pop() || '';
+    const seen = s[k] || (s[k] = {});
+    for (const f of FLEET_SYNC_FIELDS) {
+      const v = String(u[f] == null ? '' : u[f]).trim().slice(0, 2000);
+      if (seen[f] ? seen[f].v !== v : v) seen[f] = { v, at };
+    }
+  }
+  try { localStorage.setItem(FLEET_STAMPS_KEY, JSON.stringify(s)); } catch (e) {}
+  return s;
+}
+function fleetFound(u) { return inspProblems(u).concat(winterProblems(u)).map((c) => (c.item.short + ': ' + c.text).slice(0, 300)); }
+function fleetUpdatePayload() {
+  const s = fleetStamp();
+  return { app: 'autoforce', type: 'fleet-update', version: 1, exported: new Date().toISOString(),
+    units: fleetSorted().filter((u) => fleetKey(u.unit)).map((u) => ({
+      unit: String(u.unit).trim(), set: s[fleetKey(u.unit)] || {},
+      walk: { at: [u.updatedAt, u.walkedAt].filter(Boolean).sort().pop() || '', walkedAt: u.walkedAt || '', problems: fleetFound(u) },
+    })) };
+}
+function fleetUpdateText() {
+  const done = fleetSorted().filter(fleetWalkedToday), out = fleetSorted().filter(fleetOutOfService);
+  const lines = ['Truck walk-arounds, ' + fmtDate(todayISO()), '', 'Checked today: ' + done.length + ' of ' + fleet.length + (done.length ? ' (' + done.map((u) => u.unit).join(', ') + ')' : '')];
+  if (out.length) { lines.push('', 'Needs attention:'); for (const u of out) lines.push('- Unit ' + u.unit + ': ' + fleetProblems(u).map((c) => c.item.short + ' ' + c.text).join('; ')); }
+  lines.push('', 'To update the Fleet Board: save the attached file, open Fleet Board, tap "Load walk-around update" and pick the file.');
+  return lines.join('\n');
+}
+async function emailFleetUpdate() {
+  if (!fleet.length) { toast('Fleet roster is empty.'); return; }
+  // .txt because phones will not share a .json file
+  const name = 'AutoForce-Fleet-Update-' + todayISO() + '.txt', data = JSON.stringify(fleetUpdatePayload(), null, 1);
+  const subject = 'Truck walk-arounds ' + fmtDate(todayISO()), text = fleetUpdateText();
+  const phone = /Android|iPhone|iPad/i.test(navigator.userAgent || '');
+  if (phone && navigator.canShare) {
+    const file = new File([data], name, { type: 'text/plain' });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: subject, text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+  }
+  let to = ''; try { to = localStorage.getItem(FLEET_MAILTO_KEY) || ''; } catch (e) {}
+  const ans = prompt('Send the walk-around update to (email):', to);
+  if (ans === null) return;
+  to = ans.trim(); try { localStorage.setItem(FLEET_MAILTO_KEY, to); } catch (e) {}
+  download(name, data);
+  toast('Saved ' + name + ' to Downloads. Attach it to the email.', 9000);
+  // a long truck list would make the mail link too big to open
+  const body = text.length > 1500 ? text.slice(0, 1400) + '\n...\n\n' + text.split('\n').pop() : text;
+  window.location.href = 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@').replace(/%2C/gi, ',') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+}
 
 function ensureFleetDatalist() {
   let dl = document.getElementById('fleet-units');
@@ -1662,6 +1726,7 @@ function renderFleetView(focusUnit) {
       el('button', { class: 'btn', onclick: () => openFleetServiceList() }, ['🔧 Service list for lease / shop']),
       winterShown() ? el('button', { class: 'btn', onclick: () => openWinterRestock() }, ['❄️ Winter restock list']) : null,
       el('button', { class: 'btn', onclick: () => renderFleetInspections() }, ['📊 Inspections']),
+      el('button', { class: 'btn', onclick: () => emailFleetUpdate() }, ['📧 Email walk-arounds']),
     ]),
     el('label', { class: 'fl-wtoggle' }, [
       el('input', { type: 'checkbox', checked: winterAlways(), onchange: (e) => { try { localStorage.setItem(WINTER_ALWAYS_KEY, e.target.checked ? 'on' : 'off'); } catch (er) {} renderFleetView(); } }),
@@ -2020,7 +2085,7 @@ function fleetWalkUndoLast() {
   const un = fleetWalkUndo;
   if (!un) { toast('Nothing to undo.'); return; }
   if (un.before === null) fleet = fleet.filter((x) => x !== un.unit);
-  else { Object.keys(un.unit).forEach((k) => { if (!(k in un.before)) delete un.unit[k]; }); Object.assign(un.unit, JSON.parse(JSON.stringify(un.before))); }
+  else { Object.keys(un.unit).forEach((k) => { if (!(k in un.before)) delete un.unit[k]; }); Object.assign(un.unit, JSON.parse(JSON.stringify(un.before))); un.unit.updatedAt = new Date().toISOString(); }
   fleetWalkUndo = null;
   if (un.before === null && fleetWalkUnit === un.unit) fleetWalkUnit = null;
   fleetSave();
@@ -2107,6 +2172,7 @@ function renderFleetWalk() {
       el('button', { class: 'btn primary', onclick: () => fleetWalkOpenUnit(unitIn.value) }, ['Open']),
     ]),
     fleetWalkLog.length ? el('div', { class: 'fl-log' }, fleetWalkLog.slice(0, 3).map((m) => el('div', {}, [m]))) : null,
+    fleet.some(fleetWalkedToday) ? el('button', { class: 'btn', style: 'margin-top:10px', onclick: () => emailFleetUpdate() }, ['📧 Done? Email walk-arounds']) : null,
   ]));
 
   // 2) the truck: status + manual entry
